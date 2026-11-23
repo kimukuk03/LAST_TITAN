@@ -59,6 +59,24 @@ namespace CowMeat.Destruction
         public float topplingSpin = 0.22f;
         public float blockMaxLifetime = 25f;
 
+        [Header("Settling (blocks only freeze when really resting)")]
+        [Tooltip("Friction of moving debris/blocks (combine = Minimum, so it also applies against the ground and intact walls).")]
+        public float debrisStaticFriction = 0.6f;
+        public float debrisDynamicFriction = 0.5f;
+        [Tooltip("Friction of a block judged unstable (perched on an edge, wedged): it slides off instead of sticking.")]
+        public float slipFriction = 0.08f;
+        [Tooltip("Centre of mass must lie this deep inside the support polygon (fraction of the block's footprint size, min 0.4 m).")]
+        public float supportMargin = 0.06f;
+        [Tooltip("Support polygon area must be at least this fraction of the block's footprint (no thin edge or single point).")]
+        public float minSupportAreaRatio = 0.05f;
+        [Tooltip("Push (m/s^2) tipping an unstable block off its support, plus extra downward pull.")]
+        public float tipAssistAccel = 3f;
+        public float tipAssistDown = 3f;
+        [Tooltip("A block that stays unstable this long breaks up further (gently) and falls on.")]
+        public float unstableRefractureTime = 2.5f;
+        [Tooltip("Crushing load (damage per second per unit of block mass) on intact structure pieces a block rests on.")]
+        public float blockLoadDamage = 0.15f;
+
         [Header("Fragments (pooled small rigid chunks, e.g. beam ejecta)")]
         public int maxFragmentBodies = 40;
         public int maxFragmentObjects = 160;
@@ -173,8 +191,23 @@ namespace CowMeat.Destruction
             debrisLayer = LayerMask.NameToLayer(debrisLayerName);
             if (debrisLayer < 0) debrisLayer = 0;
             mpb = new MaterialPropertyBlock();
+            debrisPhysic = new PhysicMaterial("DebrisPhysic")
+            {
+                staticFriction = debrisStaticFriction, dynamicFriction = debrisDynamicFriction, bounciness = 0.02f,
+                frictionCombine = PhysicMaterialCombine.Minimum, bounceCombine = PhysicMaterialCombine.Minimum,
+            };
+            slipPhysic = new PhysicMaterial("DebrisSlip")
+            {
+                staticFriction = slipFriction, dynamicFriction = slipFriction * 0.8f, bounciness = 0f,
+                frictionCombine = PhysicMaterialCombine.Minimum, bounceCombine = PhysicMaterialCombine.Minimum,
+            };
             CreateFx();
         }
+
+        private PhysicMaterial debrisPhysic, slipPhysic;
+
+        /// <summary>Normal debris friction, or the slippery variant for a block that must slide off its perch.</summary>
+        internal PhysicMaterial DebrisPhysic(bool slip) => slip ? slipPhysic : debrisPhysic;
 
         public void ResetStats()
         {
@@ -252,16 +285,48 @@ namespace CowMeat.Destruction
         {
             b.Expand(1f);
             int n = Physics.OverlapBoxNonAlloc(b.center, b.extents, ReleaseBuffer, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++)
-            {
-                var c = ReleaseBuffer[i];
-                var rb = c.attachedRigidbody;
-                if (rb) { if (!rb.isKinematic) rb.WakeUp(); continue; }
-                var p = c.GetComponent<DestructiblePiece>();
-                if (!p || p.IsIntact || p.State != PieceState.Detached || blockPieces.Contains(p)) continue;
-                if (p.GetComponent<DebrisBody>()) continue;
-                AddBody(p, Vector3.zero); // was frozen as static rubble: dynamic again
-            }
+            for (int i = 0; i < n; i++) Release(ReleaseBuffer[i], blockPieces);
+        }
+
+        /// <summary>
+        /// An intact piece disappeared: whatever was resting on it (sleeping bodies, frozen rubble, frozen blocks)
+        /// must be able to fall again instead of floating on the hole.
+        /// </summary>
+        public void ReleaseRestingOn(Bounds b)
+        {
+            var center = new Vector3(b.center.x, b.max.y + 1f, b.center.z);
+            var ext = new Vector3(b.extents.x + 0.4f, 1.3f, b.extents.z + 0.4f);
+            int n = Physics.OverlapBoxNonAlloc(center, ext, ReleaseBuffer, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++) Release(ReleaseBuffer[i], null);
+        }
+
+        private void Release(Collider c, List<DestructiblePiece> exclude)
+        {
+            if (!c) return;
+            var rb = c.attachedRigidbody;
+            if (rb) { if (!rb.isKinematic) rb.WakeUp(); return; }
+            var p = c.GetComponent<DestructiblePiece>();
+            if (!p || p.State != PieceState.Detached || (exclude != null && exclude.Contains(p))) return;
+            var frozenBlock = p.GetComponentInParent<CollapseBlock>();
+            if (frozenBlock) { ReviveBlock(frozenBlock); return; } // a frozen chunk falls on as one chunk
+            if (p.GetComponent<DebrisBody>() || active.Count >= maxActiveBodies) return;
+            AddBody(p, Vector3.zero); // was frozen as static rubble: dynamic again
+        }
+
+        /// <summary>A frozen (static) block lost its support: it becomes a falling block again.</summary>
+        private void ReviveBlock(CollapseBlock block)
+        {
+            if (block.GetComponent<Rigidbody>() || ActiveBlocks >= maxActiveBlocks) return; // (a destroyed rb lingers until frame end)
+            var alive = block.AlivePieces();
+            if (alive.Count == 0) return;
+            float mass = 0f;
+            foreach (var p in alive) mass += MassOf(p.transform);
+            var rb = block.gameObject.AddComponent<Rigidbody>();
+            rb.mass = mass;
+            rb.maxDepenetrationVelocity = 2f;
+            block.Init(this, alive, rb, block.Generation);
+            block.enabled = true;
+            ActiveBlocks++;
         }
 
         private static readonly Collider[] ReleaseBuffer = new Collider[256];
@@ -285,6 +350,7 @@ namespace CowMeat.Destruction
         {
             if (p.preparedForMotion) return; // keep the ORIGINAL matrix (facade windows stay glued to the piece)
             p.preparedForMotion = true;
+            if (p.Collider) p.Collider.sharedMaterial = debrisPhysic;
             var r = p.Renderer;
             if (r)
             {
@@ -317,7 +383,9 @@ namespace CowMeat.Destruction
         /// A disconnected group falls. Large groups become several stacked blocks (split along their longest axis,
         /// i.e. by floors for an upright tower) that share one toppling direction, so they tilt and separate while falling.
         /// </summary>
-        public void SpawnBlock(List<DestructiblePiece> pieces)
+        /// <param name="toppleDir">Horizontal direction the part should tip toward (the side that lost its support);
+        /// zero = random.</param>
+        public void SpawnBlock(List<DestructiblePiece> pieces, Vector3 toppleDir = default)
         {
             if (pieces == null || pieces.Count == 0) return;
             var all = BoundsOf(pieces);
@@ -327,8 +395,15 @@ namespace CowMeat.Destruction
             var parts = new List<List<DestructiblePiece>>();
             SplitInto(pieces, Mathf.Max(minBlockSize, maxInitialBlockPieces), parts);
 
-            var h = Random.insideUnitCircle.normalized;
-            var tilt = new Vector3(h.x, 0f, h.y) * (topplingSpin * Random.Range(0.6f, 1f));
+            toppleDir.y = 0f;
+            Vector3 tilt;
+            if (toppleDir.sqrMagnitude > 1e-4f) // top rotates toward the unsupported side
+                tilt = Vector3.Cross(Vector3.up, toppleDir.normalized) * (topplingSpin * Random.Range(1.1f, 1.4f));
+            else
+            {
+                var h = Random.insideUnitCircle.normalized;
+                tilt = new Vector3(h.x, 0f, h.y) * (topplingSpin * Random.Range(0.6f, 1f));
+            }
             foreach (var part in parts)
             {
                 if (part.Count >= minBlockSize && ActiveBlocks < maxActiveBlocks)
@@ -371,18 +446,20 @@ namespace CowMeat.Destruction
         /// into a few smaller blocks (next generation). After maxFractureGenerations the block falls apart completely.
         /// </summary>
         internal void FractureBlock(CollapseBlock block, List<DestructiblePiece> pieces, Rigidbody rb, int generation,
-                                    Vector3 contact, float deltaV, List<Vector3> crushPoints, float relSpeed)
+                                    Vector3 contact, float deltaV, List<Vector3> crushPoints, float relSpeed, bool gentle = false)
         {
             ActiveBlocks--;
             FractureCount++;
+            if (gentle) SettleFractureCount++;
             if (crushPoints != null && crushPoints.Count > 0) BlockImpact(crushPoints, relSpeed, rb);
 
-            var alive = new List<DestructiblePiece>(pieces.Count);
-            foreach (var p in pieces) if (p && p.gameObject.activeSelf && p.transform.parent == block.transform) alive.Add(p);
+            var alive = block.AlivePieces();
             if (alive.Count == 0) return;
 
-            float strength = Mathf.Clamp(deltaV / Mathf.Max(0.1f, blockShatterDeltaV), 1f, 2.5f);
-            float r = impactBreakRadius * strength;
+            // A gentle (settling) fracture: a block stuck in an unstable pose cracks near its support and sags on,
+            // without the outward burst of an impact.
+            float strength = gentle ? 1f : Mathf.Clamp(deltaV / Mathf.Max(0.1f, blockShatterDeltaV), 1f, 2.5f);
+            float r = impactBreakRadius * strength * (gentle ? 0.6f : 1f);
             bool final = generation >= maxFractureGenerations || alive.Count < minBlockSize * 2;
 
             var keep = new List<DestructiblePiece>();
@@ -401,7 +478,9 @@ namespace CowMeat.Destruction
                 var pos = broken[i].transform.position;
                 var outward = pos - contact;
                 outward = outward.sqrMagnitude > 1e-3f ? outward.normalized : Random.onUnitSphere;
-                brokenVel[i] = rb.GetPointVelocity(pos) * 0.5f + outward * Random.Range(2f, 6f) * strength + Vector3.up * Random.Range(0.5f, 3f);
+                brokenVel[i] = gentle
+                    ? rb.GetPointVelocity(pos) + outward * Random.Range(0.3f, 1.2f)
+                    : rb.GetPointVelocity(pos) * 0.5f + outward * Random.Range(2f, 6f) * strength + Vector3.up * Random.Range(0.5f, 3f);
             }
 
             var parts = new List<List<DestructiblePiece>>();
@@ -421,7 +500,7 @@ namespace CowMeat.Destruction
                 var part = parts[i];
                 if (part.Count >= minBlockSize && ActiveBlocks < maxActiveBlocks)
                 {
-                    CreateBlock(part, partVel[i], spin * 0.8f + Random.insideUnitSphere * topplingSpin, generation + 1);
+                    CreateBlock(part, partVel[i], spin * 0.8f + Random.insideUnitSphere * (gentle ? topplingSpin * 0.5f : topplingSpin), generation + 1);
                 }
                 else
                 {
@@ -434,16 +513,22 @@ namespace CowMeat.Destruction
             }
 
             float size = Mathf.Sqrt(alive.Count) * 3f;
-            EmitCloud(contact, Mathf.Clamp(size, 6f, 30f), Mathf.Clamp(alive.Count / 6, 4, 18), 7f);
-            EmitDust(contact, Mathf.Clamp(size * 0.5f, 3f, 15f), Mathf.Clamp(alive.Count / 2, 10, 50));
+            float fx = gentle ? 0.5f : 1f;
+            EmitCloud(contact, Mathf.Clamp(size, 6f, 30f), Mathf.Clamp((int)(alive.Count / 6 * fx), 2, 18), 7f * fx);
+            EmitDust(contact, Mathf.Clamp(size * 0.5f, 3f, 15f), Mathf.Clamp((int)(alive.Count / 2 * fx), 8, 50));
         }
 
-        /// <summary>A block came to rest: it stays as one static rubble chunk (rigidbody removed).</summary>
+        public int SettleFractureCount { get; private set; }
+
+        /// <summary>
+        /// A block came to rest in a stable pose: it stays as one static rubble chunk (rigidbody removed). The
+        /// CollapseBlock component stays (disabled) so the chunk can fall on if its support disappears later.
+        /// </summary>
         internal void FreezeBlock(CollapseBlock block, List<DestructiblePiece> pieces, Rigidbody rb)
         {
             ActiveBlocks--;
             if (rb) Destroy(rb);
-            Destroy(block);
+            block.enabled = false;
             foreach (var p in pieces)
                 if (p && p.transform.parent == block.transform) rubble.Enqueue(p.gameObject);
             TrimRubble();
@@ -580,6 +665,7 @@ namespace CowMeat.Destruction
                 else n--; // destroyed meanwhile: does not use the budget
             }
 
+            SweepRubble();
             float now = Time.time;
             for (int i = active.Count - 1; i >= 0; i--)
             {
@@ -592,7 +678,18 @@ namespace CowMeat.Destruction
                 bool expired = (age > maxBodyLifetime && b.Body.velocity.sqrMagnitude < 1f) || age > maxBodyLifetime * 2f;
                 // A piece still wedged where it broke off must NOT become a static collider: it would hold up the floors
                 // above forever. It stays a (sleeping, nearly free) body until it has actually fallen or reached the ground.
-                if ((settled || expired) && !HasLanded(b)) continue;
+                // (A re-checked rubble piece that did not actually fall was resting on something after all: refreeze it.)
+                if ((settled || expired) && !HasLanded(b) && !(b.revived && age > 3f)) continue;
+                if (now - b.lastNudge < 1.2f) continue; // let the nudge act first
+                // A thin panel or column left standing upright on its edge looks staged: tip it over (twice at most).
+                if (settled && b.nudges < 2 && StandsOnThinEdge(b.transform, out var tipAxis))
+                {
+                    b.nudges++;
+                    b.lastNudge = now;
+                    b.Body.WakeUp();
+                    b.Body.AddTorque(tipAxis * Random.Range(0.5f, 0.8f), ForceMode.VelocityChange);
+                    continue;
+                }
                 if (settled || expired)
                 {
                     Freeze(b);
@@ -621,6 +718,105 @@ namespace CowMeat.Destruction
                     fragActive.RemoveAt(i);
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ static rubble support sweep
+
+        private readonly List<GameObject> sweepList = new List<GameObject>();
+        private readonly HashSet<CollapseBlock> sweptBlocks = new HashSet<CollapseBlock>();
+        private int sweepIndex;
+        private static readonly RaycastHit[] SupportHits = new RaycastHit[8];
+        private static readonly Vector2[] SupportSamples =
+            { Vector2.zero, new Vector2(-0.7f, -0.7f), new Vector2(0.7f, -0.7f), new Vector2(-0.7f, 0.7f), new Vector2(0.7f, 0.7f) };
+
+        [Header("Static rubble re-check")]
+        [Tooltip("Static rubble pieces / frozen blocks checked per frame for something still underneath them.")]
+        public int rubbleChecksPerFrame = 24;
+
+        public int RubbleRevived { get; private set; }
+
+        /// <summary>
+        /// Static rubble froze on whatever was under it at the time; that may have fallen away since (a block that
+        /// moved on, a stub that was crushed). A few rubble items per frame are re-checked with short downward rays;
+        /// anything with nothing underneath becomes dynamic again (frozen blocks fall on as one chunk).
+        /// </summary>
+        private void SweepRubble()
+        {
+            if (rubble.Count == 0) return;
+            if (sweepIndex >= sweepList.Count)
+            {
+                sweepList.Clear();
+                sweepList.AddRange(rubble);
+                sweptBlocks.Clear();
+                sweepIndex = 0;
+            }
+            for (int n = 0; n < rubbleChecksPerFrame && sweepIndex < sweepList.Count; n++)
+            {
+                var go = sweepList[sweepIndex++];
+                if (!go || !go.activeInHierarchy) continue;
+                var p = go.GetComponent<DestructiblePiece>();
+                if (!p || p.State != PieceState.Detached || !p.Collider || p.Collider.attachedRigidbody) continue;
+
+                var block = go.transform.parent ? go.transform.parent.GetComponent<CollapseBlock>() : null;
+                if (block)
+                {
+                    if (!sweptBlocks.Add(block)) continue;
+                    var bb = new Bounds(go.transform.position, Vector3.zero);
+                    foreach (var c in block.GetComponentsInChildren<Collider>()) bb.Encapsulate(c.bounds);
+                    if (HasSupport(bb, block.transform, null)) continue;
+                    ReviveBlock(block);
+                    RubbleRevived++;
+                    ReleaseRestingOn(bb);
+                }
+                else
+                {
+                    var b = p.Collider.bounds;
+                    if (HasSupport(b, null, p.Collider) || active.Count >= maxActiveBodies) continue;
+                    AddBody(p, Vector3.zero);
+                    go.GetComponent<DebrisBody>().revived = true;
+                    RubbleRevived++;
+                    ReleaseRestingOn(b);
+                }
+            }
+        }
+
+        /// <summary>Anything (other than itself) within ~1.2 m below the bottom of these bounds at any of 5 sample points?</summary>
+        private static bool HasSupport(Bounds b, Transform selfRoot, Collider self)
+        {
+            foreach (var s in SupportSamples)
+            {
+                var origin = new Vector3(b.center.x + s.x * b.extents.x, b.min.y + 0.3f, b.center.z + s.y * b.extents.z);
+                int n = Physics.RaycastNonAlloc(origin, Vector3.down, SupportHits, 1.5f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < n; i++)
+                {
+                    var c = SupportHits[i].collider;
+                    if (c == self || (selfRoot && c.transform.IsChildOf(selfRoot))) continue;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// True if the box's upright axis is much taller than its thinnest horizontal side (a panel on its edge, a
+        /// standing column). tipAxis = rotation axis that tips it over its thin side.
+        /// </summary>
+        private static bool StandsOnThinEdge(Transform t, out Vector3 tipAxis)
+        {
+            tipAxis = Vector3.zero;
+            var s = t.lossyScale;
+            Vector3[] axes = { t.right, t.up, t.forward };
+            float[] dims = { Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z) };
+            int up = 0;
+            for (int i = 1; i < 3; i++) if (Mathf.Abs(axes[i].y) > Mathf.Abs(axes[up].y)) up = i;
+            if (Mathf.Abs(axes[up].y) < 0.8f) return false;
+            int a = (up + 1) % 3, c = (up + 2) % 3;
+            int thin = dims[a] <= dims[c] ? a : c;
+            if (dims[up] < 2.5f * dims[thin]) return false;
+            var thinDir = axes[thin] * (Random.value < 0.5f ? 1f : -1f);
+            thinDir.y = 0f;
+            tipAxis = Vector3.Cross(Vector3.up, thinDir.normalized);
+            return true;
         }
 
         /// <summary>Removes physics from settled debris; it stays as a static rubble collider.</summary>

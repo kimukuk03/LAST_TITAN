@@ -8,6 +8,10 @@ namespace CowMeat.Destruction
         private DebrisManager manager;
         internal float lastHit = -10f;
         internal float lastFx = -10f;
+        internal float lastNudge = -10f;
+        internal int nudges;
+        /// <summary>Static rubble made dynamic again because nothing seemed to be under it.</summary>
+        internal bool revived;
 
         public DestructiblePiece Piece { get; private set; }
         public Rigidbody Body { get; private set; }

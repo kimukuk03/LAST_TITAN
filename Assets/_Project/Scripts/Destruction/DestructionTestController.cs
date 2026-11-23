@@ -100,6 +100,78 @@ namespace CowMeat.Destruction
             if (Input.GetKeyDown(KeyCode.C)) BlastBaseSupports();
             if (Input.GetKeyDown(KeyCode.P)) StartBenchmark();
             if (Input.GetKeyDown(KeyCode.R)) ResetScene();
+            if (Input.GetKeyDown(KeyCode.Alpha1)) RunScenario(1);
+            if (Input.GetKeyDown(KeyCode.Alpha2)) RunScenario(2);
+            if (Input.GetKeyDown(KeyCode.Alpha3)) RunScenario(3);
+        }
+
+        // ------------------------------------------------------------------ collapse scenarios (settling checks)
+
+        /// <summary>
+        /// 1 = base blast (upper part drops), 2 = one side of a middle level blown out (asymmetric),
+        /// 3 = the +X side of the two lowest levels blown out (tower leans toward the side building).
+        /// Logs a settle report after reportDelay seconds.
+        /// </summary>
+        public void RunScenario(int id, float reportDelay = 20f)
+        {
+            var c = tower ? tower.transform.position : Vector3.zero;
+            int n = 0;
+            switch (id)
+            {
+                case 1:
+                    BlastBaseSupports();
+                    break;
+                case 2:
+                    foreach (float z in new[] { -15f, -5f, 5f, 15f }) n += DestructionUtility.Explode(c + new Vector3(-15f, 45f, z), 9f, 900f, 8f);
+                    foreach (float z in new[] { -15f, 15f }) n += DestructionUtility.Explode(c + new Vector3(-5f, 45f, z), 9f, 900f, 8f);
+                    break;
+                case 3:
+                    foreach (float y in new[] { 5f, 15f })
+                    {
+                        foreach (float z in new[] { -15f, -5f, 5f, 15f }) n += DestructionUtility.Explode(c + new Vector3(15f, y, z), 9f, 900f, 8f);
+                        foreach (float z in new[] { -15f, 15f }) n += DestructionUtility.Explode(c + new Vector3(5f, y, z), 9f, 900f, 8f);
+                    }
+                    break;
+            }
+            if (id != 1) lastAction = $"Scenario {id}: {n} pieces destroyed";
+            StartCoroutine(ReportAfter(id, reportDelay));
+        }
+
+        private IEnumerator ReportAfter(int id, float delay)
+        {
+            float t0 = Time.time;
+            while (Time.time - t0 < delay) yield return null;
+            Debug.Log($"[Scenario {id}] t={Time.time - t0:0.0}s {SettleReport()}");
+        }
+
+        /// <summary>Snapshot of how the wreck settled (hung blocks = static chunks resting high above the ground).</summary>
+        public string SettleReport()
+        {
+            var dm = DebrisManager.Instance;
+            float groundY = tower ? tower.transform.position.y : 0f;
+            int frozenBlocks = 0, hungBlocks = 0, rubble = 0, highRubble = 0;
+            float maxRubble = 0f;
+            var hung = new System.Text.StringBuilder();
+            foreach (var p in tower ? tower.Pieces : (IReadOnlyList<DestructiblePiece>)new DestructiblePiece[0])
+            {
+                if (!p || p.IsIntact || !p.gameObject.activeInHierarchy || p.GetComponentInParent<Rigidbody>()) continue;
+                rubble++;
+                float h = p.Collider.bounds.min.y - groundY;
+                maxRubble = Mathf.Max(maxRubble, h);
+                if (h > 12f) highRubble++;
+            }
+            foreach (Transform t in GameObject.Find("DebrisRoot") ? GameObject.Find("DebrisRoot").transform : transform)
+            {
+                if (!t.name.StartsWith("CollapseBlock") || t.GetComponent<Rigidbody>() || !t.gameObject.activeInHierarchy) continue;
+                frozenBlocks++;
+                var b = new Bounds(t.position, Vector3.zero);
+                foreach (var col in t.GetComponentsInChildren<Collider>()) b.Encapsulate(col.bounds);
+                if (b.min.y - groundY > 3f) { hungBlocks++; hung.Append($" [{t.name} minY {b.min.y - groundY:0.0} tilt {Vector3.Angle(t.up, Vector3.up):0}]"); }
+            }
+            int intactUpper = 0;
+            if (tower) foreach (var p in tower.Pieces) if (p && p.IsIntact && p.Level >= 1) intactUpper++;
+            return $"intact {(tower ? tower.CountState(PieceState.Intact) : 0)} (upper levels {intactUpper}) | moving blocks {dm.ActiveBlocks} bodies {dm.ActiveBodies} | " +
+                   $"frozen blocks {frozenBlocks} (hung >3m: {hungBlocks}){hung} | static rubble {rubble}, max height {maxRubble:0.0} m, >12 m: {highRubble} | fractures {dm.FractureCount} (settle {dm.SettleFractureCount}) | creep failures {(tower ? tower.CreepFailures : 0)} | rubble re-dropped {dm.RubbleRevived}";
         }
 
         // ------------------------------------------------------------------ attacks
@@ -199,7 +271,8 @@ namespace CowMeat.Destruction
             yield return null;
             yield return null;
             int biggestBlock = 0, blockCount = 0;
-            foreach (var b in FindObjectsOfType<CollapseBlock>()) { blockCount++; biggestBlock = Mathf.Max(biggestBlock, b.PieceCount); }
+            foreach (var b in FindObjectsOfType<CollapseBlock>())
+                if (b.enabled) { blockCount++; biggestBlock = Mathf.Max(biggestBlock, b.PieceCount); } // disabled = frozen rubble
             Log($"[Check] collapse start: {blockCount} falling block(s), largest {biggestBlock} pieces, " +
                 $"intact left {(tower ? tower.CountState(PieceState.Intact) : 0)} | clouds={dm.CloudParticles}");
             yield return Measure("collapse", 12f);
@@ -292,7 +365,8 @@ namespace CowMeat.Destruction
             var dm = DebrisManager.Instance;
             GUILayout.BeginArea(new Rect(10, 10, 680, 560), GUI.skin.box);
             GUILayout.Label("<b>Destruction Test</b>  RMB look | WASD/QE move (Shift fast) | LMB explosion | F beam from camera\n" +
-                            $"H horizontal beam (height {horizontalBeamHeight:0} m, [ ] to change) | C blast base supports | P benchmark | R reset",
+                            $"H horizontal beam (height {horizontalBeamHeight:0} m, [ ] to change) | C blast base supports | P benchmark | R reset\n" +
+                            "1 base collapse | 2 asymmetric mid-level | 3 lean toward side building (settle report after 20 s)",
                             new GUIStyle(GUI.skin.label) { richText = true });
             GUILayout.Label($"FPS {fpsValue:0} | worst frame {worstMs:0.0} ms" +
                             (physicsRecorder.Valid ? $" | physics {physicsRecorder.LastValue / 1e6f:0.00} ms" : ""));
