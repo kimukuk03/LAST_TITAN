@@ -21,13 +21,15 @@ namespace CowMeat.Destruction
         }
 
         /// <summary>Radial damage with linear falloff. Returns number of destroyed pieces.</summary>
-        public static int Explode(Vector3 center, float radius, float damage, float force, int mask = ~0)
+        /// <param name="hitOnce">Optional set shared by several blasts of ONE attack (swing, impact): every building /
+        /// piece / target in it is damaged at most once by that attack. Null = per-blast dedup only (default).</param>
+        public static int Explode(Vector3 center, float radius, float damage, float force, int mask = ~0, HashSet<IDamageable> hitOnce = null)
         {
             int count = Physics.OverlapSphereNonAlloc(center, radius, OverlapBuffer, mask, QueryTriggerInteraction.Ignore);
             // Reused sets (no per-blast garbage; a collapse fires dozens of blasts in one frame).
-            var damaged = DamagedSet;
+            var damaged = hitOnce ?? DamagedSet;
             var pushed = PushedSet;
-            damaged.Clear();
+            if (hitOnce == null) damaged.Clear();
             pushed.Clear();
             int destroyed = 0;
             for (int i = 0; i < count; i++)
@@ -43,7 +45,7 @@ namespace CowMeat.Destruction
                 var piece = c.GetComponent<DestructiblePiece>();
                 if (piece)
                 {
-                    if (piece.IsIntact)
+                    if (piece.IsIntact && (hitOnce == null || hitOnce.Add(piece)))
                     {
                         var dir = c.bounds.center - center;
                         dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.up;
@@ -69,8 +71,9 @@ namespace CowMeat.Destruction
         /// </summary>
         /// <param name="detachBelowPower">Pieces killed while the beam's remaining power is below this break off and fly out
         /// (exit side) instead of being pulverized. 0 = always pulverize.</param>
+        /// <param name="buildingDamageScale">Multiplier on damage to section-based Building targets only (pieces unaffected).</param>
         public static BeamResult FireBeam(Vector3 origin, Vector3 direction, float length, float radius, float damage, float penetration,
-                                          int mask = ~0, float detachBelowPower = 0.8f)
+                                          int mask = ~0, float detachBelowPower = 0.8f, float buildingDamageScale = 1f)
         {
             var result = new BeamResult { end = origin + direction.normalized * length };
             direction.Normalize();
@@ -105,9 +108,13 @@ namespace CowMeat.Destruction
                     if (target != null)
                     {
                         if (!damaged.Add(target)) continue;
-                        target.ApplyDamage(damage * power, h.point);
+                        target.ApplyDamage(damage * power * (target is Building ? buildingDamageScale : 1f), h.point);
                         result.targetsHit++;
-                        power -= 0.5f;
+                        // A section-based building is solid cover: a surviving section absorbs the beam; breaking through
+                        // a section (collider now disabled = opening) costs power like a wall piece. Other targets
+                        // (robot, kaiju) only weaken it.
+                        if (target is Building) power -= h.collider.enabled ? 1f : 1f / Mathf.Max(0.1f, penetration);
+                        else power -= 0.5f;
                     }
                     else if (!h.collider.attachedRigidbody)
                     {

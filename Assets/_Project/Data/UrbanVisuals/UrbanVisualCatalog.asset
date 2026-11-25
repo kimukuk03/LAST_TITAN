@@ -1,0 +1,125 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02ef278bc9d72864fb6f609b356823fd, type: 3}
+  m_Name: UrbanVisualCatalog
+  m_EditorClassIdentifier: 
+  entries:
+  - buildingId: LBLD_001
+    profile: {fileID: 11400000, guid: eaa974d1cffc7114dbfd0abb602d6011, type: 2}
+  - buildingId: LBLD_003
+    profile: {fileID: 11400000, guid: 339a1bbaeacc8864080bacb01c34e679, type: 2}
+  - buildingId: LBLD_004
+    profile: {fileID: 11400000, guid: 99547a8a4ca672d4fab42d37078e897d, type: 2}
+  - buildingId: LBLD_005
+    profile: {fileID: 11400000, guid: 00696b8fa480b034ba89e8cde3bd8d88, type: 2}
+  - buildingId: LBLD_006
+    profile: {fileID: 11400000, guid: 8e13f13c492d22e44ab9e841001abdfd, type: 2}
+  - buildingId: LBLD_007
+    profile: {fileID: 11400000, guid: e178eec19f52514428e1da50aca8bd7f, type: 2}
+  - buildingId: LBLD_008
+    profile: {fileID: 11400000, guid: d883b159e0e129d4586b7b997fa5cb5f, type: 2}
+  - buildingId: LBLD_009
+    profile: {fileID: 11400000, guid: a9431e137f6ffa448b54a07db0269923, type: 2}
+  - buildingId: LBLD_010
+    profile: {fileID: 11400000, guid: e9557992de66449469f43eb2052df13a, type: 2}
+  - buildingId: LBLD_011
+    profile: {fileID: 11400000, guid: 8936f6ca76893af479adc26601f23c25, type: 2}
+  - buildingId: LBLD_012
+    profile: {fileID: 11400000, guid: 9b082a3570809df4aa267430bf2eceac, type: 2}
+  - buildingId: LBLD_013
+    profile: {fileID: 11400000, guid: 7d305cc669fe91842a3ed4f826ff24a1, type: 2}
+  - buildingId: LBLD_014
+    profile: {fileID: 11400000, guid: 0222aa3241899bf4abca6919f64c572e, type: 2}
+  - buildingId: LBLD_015
+    profile: {fileID: 11400000, guid: c703601f71d5b3141a7554204bcabf2a, type: 2}
+  - buildingId: LBLD_016
+    profile: {fileID: 11400000, guid: 4a154ea937d7640468e2ce11baba7507, type: 2}
+  - buildingId: LBLD_017
+    profile: {fileID: 11400000, guid: 069bd24b9c1c2484ab7a5a0169539bf2, type: 2}
+  - buildingId: LBLD_019
+    profile: {fileID: 11400000, guid: 99547a8a4ca672d4fab42d37078e897d, type: 2}
+  - buildingId: LBLD_020
+    profile: {fileID: 11400000, guid: 2de38da8bfa6bc44983994c920d0c2ea, type: 2}
+  - buildingId: LBLD_021
+    profile: {fileID: 11400000, guid: 816b2c6c956b7194ba40fca702ec8756, type: 2}
+  - buildingId: LBLD_022
+    profile: {fileID: 11400000, guid: c93512ce4a10de64eaa855826baf4570, type: 2}
+  - buildingId: LBLD_023
+    profile: {fileID: 11400000, guid: 960d92f7ce9b37345881a60bd0f3ec3a, type: 2}
+  - buildingId: LBLD_024
+    profile: {fileID: 11400000, guid: 8a961b438c7808549b667d77c8fa39bc, type: 2}
+  - buildingId: LBLD_025
+    profile: {fileID: 11400000, guid: b9af84fe156ad2b41be6d6aca209ca93, type: 2}
+  - buildingId: LBLD_026
+    profile: {fileID: 11400000, guid: a073ae9901a77174aa23b42f0b403648, type: 2}
+  - buildingId: LBLD_027
+    profile: {fileID: 11400000, guid: bcdf0ae66136bcf4bb3244fa6dbe02db, type: 2}
+  - buildingId: LBLD_028
+    profile: {fileID: 11400000, guid: 5bbe5b341b3277745b3be96ff62c6e4c, type: 2}
+  - buildingId: LBLD_029
+    profile: {fileID: 11400000, guid: e29ae55b6ad1d4f4d8ebbe026a4c07fb, type: 2}
+  - buildingId: LBLD_030
+    profile: {fileID: 11400000, guid: a24edadb32baa9c4ea5b9983736b2909, type: 2}
+  - buildingId: LBLD_032
+    profile: {fileID: 11400000, guid: 93ac92661e33c304584cf1b23a374af1, type: 2}
+  - buildingId: LBLD_033
+    profile: {fileID: 11400000, guid: 1fab50bc5ebdc014aa9feb4df2044d57, type: 2}
+  - buildingId: LBLD_034
+    profile: {fileID: 11400000, guid: 12bbd7d0454ee0245b3bebb343166eaa, type: 2}
+  - buildingId: LBLD_035
+    profile: {fileID: 11400000, guid: 551cf6c7ef64f03458ca6254feaa3105, type: 2}
+  - buildingId: LBLD_036
+    profile: {fileID: 11400000, guid: bc8aa9960de432743be04ac572809fd6, type: 2}
+  - buildingId: LBLD_037
+    profile: {fileID: 11400000, guid: b11af9d1159c33441a1be2784bcaf68e, type: 2}
+  - buildingId: LBLD_038
+    profile: {fileID: 11400000, guid: 9e058b8f3a41d2642b6b60d2ea94e184, type: 2}
+  - buildingId: LBLD_039
+    profile: {fileID: 11400000, guid: 50ea762808885784d8796dc59c43626d, type: 2}
+  - buildingId: LBLD_040
+    profile: {fileID: 11400000, guid: 62e3128a211c19041a6029f0c51f84b3, type: 2}
+  - buildingId: LBLD_041
+    profile: {fileID: 11400000, guid: d6aa7fd3cca123743bc320be65338d0b, type: 2}
+  - buildingId: LBLD_042
+    profile: {fileID: 11400000, guid: 8ca18b3fe7ce4ee4db2ad4fdc7302b6a, type: 2}
+  - buildingId: LBLD_043
+    profile: {fileID: 11400000, guid: b9af84fe156ad2b41be6d6aca209ca93, type: 2}
+  - buildingId: LBLD_044
+    profile: {fileID: 11400000, guid: aa1cbd7356029a542998815695f4183d, type: 2}
+  - buildingId: LBLD_045
+    profile: {fileID: 11400000, guid: 56a2167db2647f640b78d9b7aab035f6, type: 2}
+  - buildingId: LBLD_047
+    profile: {fileID: 11400000, guid: 922e25f9e87be804c86da6f7c871d7ba, type: 2}
+  - buildingId: LBLD_048
+    profile: {fileID: 11400000, guid: d883b159e0e129d4586b7b997fa5cb5f, type: 2}
+  - buildingId: LBLD_050
+    profile: {fileID: 11400000, guid: afd6a2e222e04814699cd779e22d93d5, type: 2}
+  - buildingId: LBLD_051
+    profile: {fileID: 11400000, guid: e4d23ce7464f1dd40a58492914011424, type: 2}
+  - buildingId: LBLD_052
+    profile: {fileID: 11400000, guid: a46de34515867c24babd942774453cc3, type: 2}
+  - buildingId: LBLD_053
+    profile: {fileID: 11400000, guid: 10cbcf4d615513f43bf27459357061b5, type: 2}
+  - buildingId: LBLD_054
+    profile: {fileID: 11400000, guid: 77a19b11069ef7b4e8cff7742a80b7c5, type: 2}
+  - buildingId: LBLD_055
+    profile: {fileID: 11400000, guid: fbb159940a646e7429c40f43015bbe21, type: 2}
+  - buildingId: LBLD_056
+    profile: {fileID: 11400000, guid: 91d245efe21afc845b9aae08d4f1c176, type: 2}
+  - buildingId: LBLD_057
+    profile: {fileID: 11400000, guid: c92db1cffd78ac2479d7f70e94526ade, type: 2}
+  - buildingId: LBLD_058
+    profile: {fileID: 11400000, guid: 8dd38fa624c2a824d8486ddbb3b369ab, type: 2}
+  - buildingId: LBLD_059
+    profile: {fileID: 11400000, guid: 069bd24b9c1c2484ab7a5a0169539bf2, type: 2}
+  - buildingId: LBLD_060
+    profile: {fileID: 11400000, guid: 634f29926c0c47549b3fda70ef91bdc1, type: 2}

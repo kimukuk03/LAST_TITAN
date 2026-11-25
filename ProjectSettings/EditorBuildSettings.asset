@@ -4,5 +4,14 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/_Project/Scenes/CombatTest.unity
+    guid: 060ad1387ab10d540b5bf3ac5590a093
+  - enabled: 1
+    path: Assets/_Project/Scenes/CombatTest_Assets.unity
+    guid: f7e9fc3176094194fa0aa75768f01d65
+  - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Urban.unity
+    guid: c6e45942777405345bca276ca462099b
   m_configObjects: {}

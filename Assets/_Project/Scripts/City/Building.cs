@@ -219,6 +219,15 @@ namespace CowMeat.City
             return instance;
         }
 
+        /// <summary>
+        /// Re-assigns the current external visual's renderers to sections (e.g. after the visual was split into
+        /// per-section meshes named "Section_i"). No-op without an external visual.
+        /// </summary>
+        public void RemapVisualToSections()
+        {
+            if (externalVisual) MapRenderersToSections(externalVisual);
+        }
+
         /// <summary>Removes the external visual and re-enables the placeholder.</summary>
         [ContextMenu("Revert To Placeholder Visual")]
         public void RevertToPlaceholder()

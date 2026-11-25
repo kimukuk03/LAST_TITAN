@@ -103,6 +103,124 @@ namespace CowMeat.Destruction
             if (Input.GetKeyDown(KeyCode.Alpha1)) RunScenario(1);
             if (Input.GetKeyDown(KeyCode.Alpha2)) RunScenario(2);
             if (Input.GetKeyDown(KeyCode.Alpha3)) RunScenario(3);
+            if (Input.GetKeyDown(KeyCode.Alpha4)) StartCoverTest();
+        }
+
+        // ------------------------------------------------------------------ beam cover test (placeholder kaiju / robot)
+
+        [Header("Kaiju beam cover test (4)")]
+        [Tooltip("Kaiju test beam: penetration 1 = one shot breaks through one wall layer, so a tower needs repeated hits.")]
+        public float kaijuBeamPenetration = 1f;
+        public float kaijuBeamHeight = 45f;
+
+        public void StartCoverTest()
+        {
+            if (!benchmarking) StartCoroutine(CoverTest());
+        }
+
+        /// <summary>
+        /// A ~50 m robot dummy stands behind the tower; a kaiju beam is fired from the front.
+        /// A) intact tower covers it, repeated shots dig a hole until the beam reaches it (one hit despite two colliders);
+        /// B) a section-based building (BLD_SIDE) also covers a second dummy;
+        /// C) the tower collapses -> the robot is exposed. Every shot checks tower HP loss == city tracker loss.
+        /// Run on a fresh scene (R).
+        /// </summary>
+        private IEnumerator CoverTest()
+        {
+            benchmarking = true;
+            benchLines.Clear();
+            var c = tower ? tower.transform.position : Vector3.zero;
+            var robot = SpawnRobotDummy("ROBOT_Dummy", new Vector3(c.x, 0f, c.z + 33f));
+            yield return new WaitForFixedUpdate(); // new static colliders enter the physics scene
+
+            // A) cover + hole
+            bool coverOk = true, throughOk = false;
+            for (int shot = 1; shot <= 6 && !throughOk; shot++)
+            {
+                bool hit = CoverShot($"A shot {shot}", new Vector3(c.x, kaijuBeamHeight, horizontalBeamStartZ), robot, tower ? tower.Building : null);
+                if (hit && shot == 1) coverOk = false; // the intact tower did not cover
+                throughOk = hit;
+                yield return null; // structural resolution
+                yield return new WaitForSeconds(0.3f);
+            }
+            Log($"[Cover] A result: intact tower covered {(coverOk ? "OK" : "FAIL")}, beam through hole {(throughOk ? "OK" : "FAIL")}");
+
+            // B) section-based building as cover
+            Building side = tracker ? tracker.FindById("BLD_SIDE") : null;
+            if (side)
+            {
+                var sp = side.transform.position;
+                var robot2 = SpawnRobotDummy("ROBOT_Dummy_Side", new Vector3(sp.x, 0f, sp.z + 30f));
+                yield return new WaitForFixedUpdate();
+                bool covered = true, through = false;
+                for (int shot = 1; shot <= 4 && !through; shot++)
+                {
+                    through = CoverShot($"B side bldg shot {shot}", new Vector3(sp.x, 20f, horizontalBeamStartZ), robot2, side);
+                    if (through && shot == 1) covered = false;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                Log($"[Cover] B result: section building covered {(covered ? "OK" : "FAIL")}, through after breach {(through ? "OK" : "FAIL")} " +
+                    $"(side HP {side.HealthRatio * 100f:0}% {side.State})");
+            }
+
+            // C) cover lost by collapse (another panel column, still intact)
+            robot.transform.position += new Vector3(10f, 0f, 0f);
+            yield return new WaitForFixedUpdate();
+            var originC = new Vector3(c.x + 10f, kaijuBeamHeight, horizontalBeamStartZ);
+            bool before = CoverShot("C before collapse", originC, robot, tower ? tower.Building : null);
+            BlastBaseSupports();
+            float t0 = Time.time;
+            var dm = DebrisManager.Instance;
+            while (Time.time - t0 < 15f && (Time.time - t0 < 3f || dm.ActiveBlocks > 0)) yield return null;
+            float debrisDmg = robot.TotalDamage;
+            bool after = CoverShot($"C after collapse ({Time.time - t0:0.0}s)", originC, robot, tower ? tower.Building : null);
+            Log($"[Cover] C result: covered before {(!before ? "OK" : "FAIL")}, exposed after collapse {(after ? "OK" : "FAIL")} " +
+                $"(robot also took {debrisDmg:0} debris damage in total)");
+            if (tower)
+            {
+                string dmg = tower.ValidateDamage(out bool ok);
+                Log($"[Cover] tower damage {(ok ? "OK (no double count)" : "MISMATCH")}: {dmg} | city damage {(tracker ? tracker.DamageRatio * 100f : 0f):0.0}%");
+            }
+            benchmarking = false;
+        }
+
+        /// <summary>Fires one kaiju beam; logs robot damage / hit count and checks building loss against the tracker. Returns true if the robot was hit.</summary>
+        private bool CoverShot(string label, Vector3 origin, BeamTargetDummy robot, Building cover)
+        {
+            float robotDmg = robot.TotalDamage, coverHp = cover ? cover.CurrentHealth : 0f;
+            float cityHp = tracker ? tracker.TotalCurrentHealth : 0f;
+            var hpBefore = new Dictionary<Building, float>();
+            if (tracker) foreach (var b in tracker.Buildings) if (b) hpBefore[b] = b.CurrentHealth;
+            int robotHits = robot.HitCount;
+            int robotColliders = 0;
+            foreach (var h in Physics.SphereCastAll(origin, beamRadius, Vector3.forward, beamLength, ~0, QueryTriggerInteraction.Ignore))
+                if (h.collider.transform.IsChildOf(robot.transform)) robotColliders++;
+
+            var r = DestructionUtility.FireBeam(origin, Vector3.forward, beamLength, beamRadius, beamDamage, kaijuBeamPenetration);
+            ShowLine(origin, r.end);
+
+            float got = robot.TotalDamage - robotDmg;
+            int hits = robot.HitCount - robotHits;
+            float coverLoss = cover ? coverHp - cover.CurrentHealth : 0f;
+            float cityLoss = tracker ? cityHp - tracker.TotalCurrentHealth : 0f;
+            // Buildings behind the robot may be hit too: the tracker must equal the sum of every building's own loss.
+            float otherLoss = 0f;
+            foreach (var kv in hpBefore) if (kv.Key && kv.Key != cover) otherLoss += kv.Value - kv.Key.CurrentHealth;
+            bool trackerOk = Mathf.Abs(coverLoss + otherLoss - cityLoss) < 0.5f;
+            Log($"[Cover] {label}: pieces {r.piecesDestroyed}, stopped {r.stopped} at z {r.end.z:0} | robot dmg {got:0} hits {hits} " +
+                $"(robot colliders on path {robotColliders}{(hits > 1 ? " DUPLICATE" : "")}) | cover HP -{coverLoss:0}, other bldgs -{otherLoss:0}, " +
+                $"city tracker -{cityLoss:0} {(trackerOk ? "OK" : "MISMATCH")}");
+            return got > 0f;
+        }
+
+        private static BeamTargetDummy SpawnRobotDummy(string name, Vector3 basePos)
+        {
+            var go = new GameObject(name);
+            go.transform.position = basePos;
+            var mat = new Material(Shader.Find("Standard")) { color = new Color(0.25f, 0.4f, 0.85f) };
+            PrimitiveBuilder.Box("Body", go.transform, new Vector3(0f, 22f, 0f), new Vector3(16f, 44f, 8f), mat, true);
+            PrimitiveBuilder.Box("Chest", go.transform, new Vector3(0f, 47f, 0f), new Vector3(20f, 6f, 9f), mat, true);
+            return go.AddComponent<BeamTargetDummy>();
         }
 
         // ------------------------------------------------------------------ collapse scenarios (settling checks)
@@ -366,7 +484,8 @@ namespace CowMeat.Destruction
             GUILayout.BeginArea(new Rect(10, 10, 680, 560), GUI.skin.box);
             GUILayout.Label("<b>Destruction Test</b>  RMB look | WASD/QE move (Shift fast) | LMB explosion | F beam from camera\n" +
                             $"H horizontal beam (height {horizontalBeamHeight:0} m, [ ] to change) | C blast base supports | P benchmark | R reset\n" +
-                            "1 base collapse | 2 asymmetric mid-level | 3 lean toward side building (settle report after 20 s)",
+                            "1 base collapse | 2 asymmetric mid-level | 3 lean toward side building (settle report after 20 s)\n" +
+                            "4 kaiju beam cover test (robot dummy behind tower / side building, then collapse)",
                             new GUIStyle(GUI.skin.label) { richText = true });
             GUILayout.Label($"FPS {fpsValue:0} | worst frame {worstMs:0.0} ms" +
                             (physicsRecorder.Valid ? $" | physics {physicsRecorder.LastValue / 1e6f:0.00} ms" : ""));

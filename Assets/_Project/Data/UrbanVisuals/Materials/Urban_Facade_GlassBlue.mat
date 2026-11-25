@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Urban_Facade_GlassBlue
+  m_Shader: {fileID: 4800000, guid: 3d9c698243ad16340ae146024bbff4a9, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BayWidth: 1.6
+    - _FloorHeight: 3.6
+    - _LitIntensity: 0.6
+    - _LitRatio: 0.05
+    - _LobbyHeight: 5
+    - _Metallic: 0.55
+    - _WallSmoothness: 0.5
+    - _WindowSmoothness: 0.92
+    m_Colors:
+    - _RoofColor: {r: 0.24, g: 0.25, b: 0.27, a: 1}
+    - _WallColor: {r: 0.13, g: 0.22, b: 0.32, a: 1}
+    - _WindowColor: {r: 0.38, g: 0.6, b: 0.78, a: 1}
+    - _WindowLitColor: {r: 1, g: 0.85, b: 0.6, a: 1}
+    - _WindowSize: {r: 0.88, g: 0.86, b: 0, a: 0}
+  m_BuildTextureStacks: []
