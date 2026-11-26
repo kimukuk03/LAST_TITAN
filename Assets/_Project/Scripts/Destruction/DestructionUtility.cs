@@ -23,7 +23,10 @@ namespace CowMeat.Destruction
         /// <summary>Radial damage with linear falloff. Returns number of destroyed pieces.</summary>
         /// <param name="hitOnce">Optional set shared by several blasts of ONE attack (swing, impact): every building /
         /// piece / target in it is damaged at most once by that attack. Null = per-blast dedup only (default).</param>
-        public static int Explode(Vector3 center, float radius, float damage, float force, int mask = ~0, HashSet<IDamageable> hitOnce = null)
+        /// <param name="allowDust">False: killed pieces always detach as debris (never pulverized), for player melee / gun hits.</param>
+        /// <param name="push">Optional extra velocity given to detached pieces (e.g. along the punch).</param>
+        public static int Explode(Vector3 center, float radius, float damage, float force, int mask = ~0, HashSet<IDamageable> hitOnce = null,
+                                  bool allowDust = true, Vector3 push = default)
         {
             int count = Physics.OverlapSphereNonAlloc(center, radius, OverlapBuffer, mask, QueryTriggerInteraction.Ignore);
             // Reused sets (no per-blast garbage; a collapse fires dozens of blasts in one frame).
@@ -49,7 +52,7 @@ namespace CowMeat.Destruction
                     {
                         var dir = c.bounds.center - center;
                         dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.up;
-                        if (piece.Structure.DamagePiece(piece, damage * f, dir * force * f, false)) destroyed++;
+                        if (piece.Structure.DamagePiece(piece, damage * f, dir * force * f + push, false, allowDust)) destroyed++;
                     }
                     else if (rb && !rb.isKinematic)
                     {
@@ -59,7 +62,14 @@ namespace CowMeat.Destruction
                 }
 
                 var target = c.GetComponentInParent<IDamageable>();
-                if (target != null && damaged.Add(target)) target.ApplyDamage(damage * f, closest);
+                if (target != null && damaged.Add(target))
+                {
+                    // Localized (hit-position) damage on a section building: the full hit lands at the impact point. The
+                    // overlap order is arbitrary, so using "the first collider's closest point" scattered a minigun's hits
+                    // over several wall panels and none of them ever broke (LBLD_037 / LBLD_047).
+                    if (target is Building && Building.LocalRadius > 0f) target.ApplyDamage(damage, center);
+                    else target.ApplyDamage(damage * f, closest);
+                }
                 if (rb && !rb.isKinematic) rb.AddExplosionForce(force, center, radius, 0.5f, ForceMode.VelocityChange);
             }
             return destroyed;

@@ -6,12 +6,48 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Revision06.unity
+    guid: 9ef3a63e3fb0a184091459b3ec001af5
+  - enabled: 1
+    path: Assets/_Project/Scenes/LastTitan_Prologue_R5.unity
+    guid: 57be0075a1447fa48944d9dc63f479b7
+  - enabled: 1
+    path: Assets/_Project/Scenes/KaijuAttackLab.unity
+    guid: 49f318dff0ba2c54295dfe0793ea87fd
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Revision05.unity
+    guid: fee9290df9bdece4f9854d095d11ea3e
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Revision04.unity
+    guid: f302c61aeaa432a45a7fbfb2a761b6a4
+  - enabled: 0
+    path: Assets/_Project/Scenes/LastTitan_Prologue_R4.unity
+    guid: dd9057da0a80f4041848a39c558cc633
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Revision03.unity
+    guid: d2f74c98d3100d1478b7576229ba175f
+  - enabled: 0
+    path: Assets/_Project/Scenes/LastTitan_Prologue.unity
+    guid: d75d62ec3a9fc9a4dac0ba2ebe7b83ce
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Revision02.unity
+    guid: 85441c92cd031084d9605bc9a669fd49
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_FinalPass.unity
+    guid: 36c4fb919c5426a4782fa407a0af0a62
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Balanced.unity
+    guid: 77f602d07ad482c46bbe130ed8be214f
+  - enabled: 0
     path: Assets/_Project/Scenes/CombatTest.unity
-    guid: 060ad1387ab10d540b5bf3ac5590a093
-  - enabled: 1
+    guid: 505972486d3e7c442872c65257834fdc
+  - enabled: 0
     path: Assets/_Project/Scenes/CombatTest_Assets.unity
-    guid: f7e9fc3176094194fa0aa75768f01d65
-  - enabled: 1
+    guid: 949d3bdc41790284ba5ef80249a24575
+  - enabled: 0
     path: Assets/_Project/Scenes/CombatCity_Urban.unity
     guid: c6e45942777405345bca276ca462099b
+  - enabled: 0
+    path: Assets/_Project/Scenes/CombatCity_Polished.unity
+    guid: 011764ea67d8e014dbf5c0986cbe0d9c
   m_configObjects: {}

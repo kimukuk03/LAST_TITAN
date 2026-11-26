@@ -86,6 +86,8 @@ namespace CowMeat.Destruction
         [Header("Impact damage")]
         public float impactMinSpeed = 6f;
         public float impactDamagePerMomentum = 1.5f;
+        [Tooltip("Debris hitting a fighter (kaiju / robot) deals at most this per hit.")]
+        public float maxDebrisDamageOnFighters = 20f;
         public float blockCrushDamagePerMomentum = 0.05f;
         public float blockCrushRadius = 10f;
 
@@ -876,7 +878,11 @@ namespace CowMeat.Destruction
 
             lastHit = now;
             var point = c.contactCount > 0 ? c.GetContact(0).point : c.collider.bounds.center;
-            target.ApplyDamage(rb.mass * v * impactDamagePerMomentum, point);
+            float dmg = rb.mass * v * impactDamagePerMomentum;
+            // Debris is city-scale (hundreds to thousands per hit on buildings). On a fighter (kaiju body / weak point,
+            // robot) it is only a knock: capped, so falling rubble can never one-shot the kaiju (Revision04 fix).
+            if (target is CowMeat.Combat.Health || target is CowMeat.Kaiju.KaijuPart) dmg = Mathf.Min(dmg, maxDebrisDamageOnFighters);
+            target.ApplyDamage(dmg, point);
             ImpactCount++;
             return true;
         }
@@ -885,7 +891,9 @@ namespace CowMeat.Destruction
         internal void BlockImpact(List<Vector3> points, float relSpeed, Rigidbody rb)
         {
             float damage = Mathf.Clamp(rb.mass * relSpeed * blockCrushDamagePerMomentum, 200f, 3000f);
-            foreach (var p in points) DestructionUtility.Explode(p, blockCrushRadius, damage, 4f);
+            // City only: the crush used to hit every layer, so a collapse block landing next to the kaiju dealt up to
+            // 4 x 3000 to its Health / weak points (instant kill after a punched building came down).
+            foreach (var p in points) DestructionUtility.Explode(p, blockCrushRadius, damage, 4f, CowMeat.Combat.CombatLayers.WorldMask);
             ImpactCount++;
         }
 

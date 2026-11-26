@@ -19,7 +19,15 @@ namespace CowMeat.Kaiju
         public float glowWidth = 13f;
         public float impactSize = 16f;
 
+        [Header("Look")]
+        [Tooltip("Outer energy-flow layer (scrolling streak texture) width multiplier of glowWidth.")]
+        public float flowWidthScale = 1.35f;
+        public float flowScroll = 7f;
+
         private AudioSource loop;
+        private LineRenderer flowLine;
+        private Material flowMat;
+        private float nextChunks;
         private float nextImpactFx;
         private Transform orb;
         private Material orbMat;
@@ -36,7 +44,52 @@ namespace CowMeat.Kaiju
                 var r = go.GetComponent<Renderer>();
                 if (r) { orbMat = new Material(r.sharedMaterial); r.sharedMaterial = orbMat; }
             }
+            // Outer energy flow: a third, wider line with a scrolling streak texture around the glow (additive).
+            if (glowLine)
+            {
+                var go = new GameObject("BeamFlow");
+                go.transform.SetParent(transform, false);
+                flowLine = go.AddComponent<LineRenderer>();
+                flowLine.useWorldSpace = true;
+                flowLine.positionCount = 2;
+                flowLine.numCapVertices = 4;
+                flowLine.textureMode = LineTextureMode.Tile;
+                flowLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                flowLine.receiveShadows = false;
+                flowMat = new Material(Shader.Find("Legacy Shaders/Particles/Additive") ?? Shader.Find("Sprites/Default")) { name = "BeamFlow" };
+                flowMat.mainTexture = StreakTexture();
+                flowMat.mainTextureScale = new Vector2(0.04f, 1f); // one streak tile per 25 m
+                flowLine.sharedMaterial = flowMat;
+                flowLine.enabled = false;
+            }
             HideAll();
+        }
+
+        /// <summary>Soft horizontal streaks across the beam (tiles along it): reads as energy flowing out of the mouth.</summary>
+        private static Texture2D StreakTexture()
+        {
+            const int W = 128, H = 32;
+            var t = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat };
+            var rnd = new System.Random(7);
+            var streaks = new float[6, 3];
+            for (int i = 0; i < 6; i++) { streaks[i, 0] = (float)rnd.NextDouble(); streaks[i, 1] = 0.15f + 0.7f * (float)rnd.NextDouble(); streaks[i, 2] = 0.2f + 0.5f * (float)rnd.NextDouble(); }
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    float v = y / (float)(H - 1), u = x / (float)W;
+                    float edge = Mathf.Sin(v * Mathf.PI); // fades at the beam's edges
+                    float a = 0f;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float dv = Mathf.Abs(v - streaks[i, 1]) * 9f;
+                        float du = Mathf.Repeat(u - streaks[i, 0], 1f);
+                        a += Mathf.Exp(-dv * dv) * Mathf.Clamp01(1f - du / streaks[i, 2]) * Mathf.Clamp01(du * 12f);
+                    }
+                    a = Mathf.Clamp01(a * 0.9f + 0.18f) * edge;
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            t.Apply();
+            return t;
         }
 
         /// <summary>
@@ -110,8 +163,8 @@ namespace CowMeat.Kaiju
 
         public void ShowBeam(Vector3 from, Vector3 to, bool impactVisible)
         {
-            float flicker = Random.Range(0.85f, 1.15f);
-            foreach (var lr in new[] { coreLine, glowLine })
+            float flicker = Random.Range(0.9f, 1.1f);
+            foreach (var lr in new[] { coreLine, glowLine, flowLine })
             {
                 if (!lr) continue;
                 lr.enabled = true;
@@ -120,25 +173,48 @@ namespace CowMeat.Kaiju
             }
             if (coreLine)
             {
-                coreLine.startWidth = coreWidth * 0.7f * flicker;
-                coreLine.endWidth = coreWidth * flicker;
-                coreLine.startColor = Color.Lerp(beamColor, Color.white, 0.6f);
-                coreLine.endColor = coreLine.startColor;
+                // Sharp, nearly white core (thin enough that the fighters stay visible).
+                coreLine.startWidth = coreWidth * 0.55f * flicker;
+                coreLine.endWidth = coreWidth * 0.75f * flicker;
+                coreLine.startColor = Color.white;
+                coreLine.endColor = Color.Lerp(Color.white, beamColor, 0.15f);
             }
             if (glowLine)
             {
-                glowLine.startWidth = glowWidth * 0.6f * flicker;
-                glowLine.endWidth = glowWidth * flicker;
-                var g = beamColor;
-                g.a = 0.45f;
+                // Bright glow layer in the beam colour hugging the core.
+                glowLine.startWidth = glowWidth * 0.5f * flicker;
+                glowLine.endWidth = glowWidth * 0.75f * flicker;
+                var g = Color.Lerp(beamColor, Color.white, 0.15f);
+                g.a = 0.8f;
                 glowLine.startColor = g;
-                glowLine.endColor = g;
+                glowLine.endColor = new Color(g.r, g.g, g.b, 0.65f);
+            }
+            if (flowLine)
+            {
+                // Outer energy flow: wider, translucent, streaks scrolling away from the mouth.
+                flowLine.startWidth = glowWidth * flowWidthScale * 0.8f;
+                flowLine.endWidth = glowWidth * flowWidthScale * (1f + 0.08f * Mathf.Sin(Time.time * 20f));
+                var f = beamColor;
+                flowLine.startColor = new Color(f.r, f.g, f.b, 0.55f);
+                flowLine.endColor = new Color(f.r, f.g, f.b, 0.35f);
+                flowMat.mainTextureScale = new Vector2(Vector3.Distance(from, to) / 25f, 1f);
+                flowMat.mainTextureOffset = new Vector2(-Time.time * flowScroll * 0.1f, 0f);
             }
             if (impactVisible && Time.time >= nextImpactFx)
             {
-                nextImpactFx = Time.time + 0.08f;
-                CowMeat.Combat.CombatFX.Sparks(to, Color.Lerp(beamColor, Color.white, 0.3f), 8, 35f);
-                CowMeat.Destruction.DebrisManager.Instance.EmitDust(to, 5f, 3);
+                nextImpactFx = Time.time + 0.06f;
+                var dir = (to - from).normalized;
+                CowMeat.Combat.CombatFX.Sparks(to, Color.Lerp(beamColor, Color.white, 0.4f), 12, 45f);
+                CowMeat.Combat.CombatFX.Flash(to - dir * 2f, Color.Lerp(beamColor, Color.white, 0.5f), 9f, 60f, 0.05f);
+                var dm = CowMeat.Destruction.DebrisManager.Instance;
+                dm.EmitDust(to, 6f, 4);
+                if (Time.time >= nextChunks)
+                {
+                    // Where it bites into a building: concrete chunks / debris thrown back out of the impact.
+                    nextChunks = Time.time + 0.15f;
+                    dm.EmitChunks(new Bounds(to, Vector3.one * 4f), -dir * 10f + Vector3.up * 6f, 8f, 5);
+                    dm.EmitChips(to, Vector3.one * 3f, 8);
+                }
             }
             if (impact)
             {
@@ -153,13 +229,14 @@ namespace CowMeat.Kaiju
                 impactLight.intensity = Random.Range(5f, 8f);
                 impactLight.color = beamColor;
             }
-            SetMouthGlow(from, 1f);
+            SetMouthGlow(from, 1.6f); // strong light at the mouth while it fires
         }
 
         public void HideBeam()
         {
             if (coreLine) coreLine.enabled = false;
             if (glowLine) glowLine.enabled = false;
+            if (flowLine) flowLine.enabled = false;
             if (impact) impact.gameObject.SetActive(false);
             if (impactLight) impactLight.enabled = false;
             if (mouthLight) mouthLight.enabled = false;

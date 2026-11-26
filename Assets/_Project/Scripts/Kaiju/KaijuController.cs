@@ -6,10 +6,15 @@ using UnityEngine;
 
 namespace CowMeat.Kaiju
 {
-    public enum KaijuState { Idle, Chase, ClawWindup, Claw, TailWindup, TailSwing, BeamCharge, BeamLock, BeamFire, Smash, Recover, Stagger, RamWindup, Ram, Dead }
+    public enum KaijuState { Idle, Chase, ClawWindup, Claw, TailWindup, TailSwing, BeamCharge, BeamLock, BeamFire, Smash, Recover, Stagger, RamWindup, Ram, Dead,
+                            SlamWindup, Slam, ThrowPickup, ThrowWindup, Throw, RoarWindup, Roar,
+                            GrabWindup, Grab, GrabHold, GrabThrow }
 
     /// <summary>
-    /// Enemy kaiju AI: Idle -> Chase -> telegraphed attack (claw / tail / beam / smash) -> Recover -> Chase.
+    /// Enemy kaiju AI: Idle -> Chase -> telegraphed attack -> Recover -> Chase.
+    /// Attacks: claw, tail, ram, beam (+ smash vs. buildings) and Ground Slam, Debris Throw, Roar. The choice is a weighted
+    /// pick among the attacks whose range / angle / cooldown fit (see ChooseAttack): repeats are penalised, ground attacks
+    /// are dropped while the robot stays airborne, and no knockback attack follows a knockback within knockbackLockout.
     /// Every attack has a readable windup so the player can dash (i-frames via Health.Invulnerable) or take cover.
     /// Player damage is applied once per melee swing; city damage goes through DestructionUtility (never hits the kaiju).
     /// </summary>
@@ -56,6 +61,40 @@ namespace CowMeat.Kaiju
         [Tooltip("Recovery after a ram that hit nothing (opening for the player).")]
         public float ramMissRecover = 1.8f;
 
+        [Header("Grab & throw")]
+        [Tooltip("Start range (robot distance); the attack1 lunge carries the hand to the robot.")]
+        public float grabRange = 50f;
+        public float grabCooldown = 16f;
+        [Tooltip("Telegraph: arm reaches out, red pulse (dash i-frames dodge the catch).")]
+        public float grabWindup = 1.0f;
+        [Tooltip("Catch window after the windup: a free hand within grabHandRadius of the robot's capsule catches it.")]
+        public float grabActive = 0.35f;
+        public float grabHandRadius = 16f;
+        public float grabDamage = 100f;
+        [Tooltip("Lift + struggle while held.")]
+        public float grabHoldTime = 1.3f;
+        [Tooltip("Robot feet this high above the street at the top of the lift.")]
+        public float grabLiftHeight = 12f;
+        public float grabThrowWindup = 0.45f;
+        [Tooltip("Horizontal throw speed (m/s); with grabThrowDamping the robot flies ~60-100 m.")]
+        public float grabThrowSpeed = 75f;
+        public float grabThrowLift = 14f;
+        [Tooltip("Air drag (1/s) of the thrown robot (the normal knockback uses the robot's own knockbackDamping).")]
+        public float grabThrowDamping = 0.5f;
+        public float grabThrowStun = 1.2f;
+        [Tooltip("Max extra robot damage from hitting a building while thrown.")]
+        public float grabImpactSelfDamageMax = 80f;
+        [Tooltip("Scale on the building damage of the thrown robot's impact (knockback impact: damage ~ impact speed).")]
+        public float grabImpactBuildingScale = 0.2f;
+        [Tooltip("Throw direction search: a building between these distances (sideways preferred).")]
+        public float grabThrowMinDist = 45f, grabThrowMaxDist = 110f;
+        [Tooltip("Held robot pinned against buildings this long (s) -> the kaiju lets go at the last clear spot.")]
+        public float grabBlockedRelease = 0.4f;
+        [Tooltip("Opening after a missed grab.")]
+        public float grabMissRecover = 1.8f;
+        [Tooltip("After a grab ends the robot cannot be grabbed again for this long (on top of grabCooldown).")]
+        public float grabReprotect = 4f;
+
         [Header("Claw")]
         public float clawRange = 45f;
         public float clawWindup = 0.6f;
@@ -81,6 +120,10 @@ namespace CowMeat.Kaiju
         public float beamCooldown = 8f;
         [Tooltip("Charge time: the kaiju stops, opens its mouth and an energy orb grows in front of it (no aim laser).")]
         public float beamCharge = 1.5f;
+        [Tooltip("Off: the kaiju never picks an attack by itself (attack lab); it only turns to face the robot.")]
+        public bool autoAttack = true;
+        [Tooltip("Before the orb appears: the kaiju plants (walk fades out, body squares up to the robot).")]
+        public float beamBrace = 0.45f;
         [Tooltip("Unused since the orb charge replaced the aim-laser lock phase (kept for serialized data).")]
         public float beamLock = 0.3f;
         public float beamDuration = 2f;
@@ -93,11 +136,10 @@ namespace CowMeat.Kaiju
         public float beamRadius = 4f;
         public float beamTick = 0.1f;
         [Tooltip("Damage per tick to city pieces/sections (FireBeam).")]
-        public float beamWorldDamage = 70f;
+        public float beamWorldDamage = 140f;
         [Tooltip("Multiplier on beam damage to section-based buildings (destructible pieces are unaffected). " +
-                 "A full beam is 25 ticks x 70 = 1750 at full power; x0.2 = ~350, so one beam weakens a 400-900 HP section " +
-                 "and only repeated beams break through it.")]
-        public float beamSectionDamageScale = 0.2f;
+                 "140 x 0.225 = ~32 per tick (~315/s): a section the beam rests on breaks within ~1 s, then the beam goes on.")]
+        public float beamSectionDamageScale = 0.225f;
         public float beamPenetration = 1.5f;
         public float beamDetachBelowPower = 0.8f;
         [Tooltip("Damage per second to the player while fully exposed (~300 over the whole beam).")]
@@ -107,6 +149,82 @@ namespace CowMeat.Kaiju
         [Tooltip("How fast the beam (and head) turns toward the robot, during the charge and while firing. " +
                  "A dash moves the robot faster than this sideways, so it can escape the beam.")]
         [Range(25f, 35f)] public float beamTrackDegPerSec = 30f;
+
+        [Header("Ground Slam (near): expanding shockwave ring, jump / hover over it or dash through")]
+        public float slamCooldown = 12f;
+        [Tooltip("Telegraph: rears up, claw raised (attack1 clip timed so its down-strike lands at the slam).")]
+        public float slamWindup = 1.0f;
+        [Tooltip("Normalized attack1 time of the down-strike / stomp (measured: hand at ground level, foot planted).")]
+        public float slamImpactU = 0.45f;
+        public float slamCenterForward = 25f;
+        public float slamDamage = 80f;
+        public float slamStun = 0.35f;
+        public float slamPush = 14f;
+        public float slamRingSpeed = 55f;
+        public float slamRingMaxRadius = 110f;
+        public float slamRingWidth = 6f;
+        [Tooltip("Robot feet higher than this above the ring = jumped over it (a normal jump peaks at ~16 m).")]
+        public float slamHitHeight = 6f;
+        public float slamBuildingDamage = 250f;
+        [Tooltip("Ring radius up to which buildings take structural damage.")]
+        public float slamBuildingRange = 45f;
+
+        [Header("Debris Throw (mid / far): no lead, sidestep or hover out of the arc")]
+        public float throwMinRange = 60f;
+        public float throwMaxRange = 260f;
+        public float throwCooldown = 11f;
+        public float throwPickupTime = 0.6f;
+        [Tooltip("Arm swing after the pickup (attack1 clip timed so the release lands at the end of it).")]
+        public float throwWindup = 0.7f;
+        public float throwReleaseU = 0.40f;
+        [Tooltip("Settled rubble searched within this radius (in front of the kaiju); else a street slab is torn up.")]
+        public float throwSearchRadius = 70f;
+        public float throwChunkSize = 9f;
+        public float throwDamage = 130f;
+        public float throwKnockback = 40f;
+        public float throwBuildingDamage = 600f;
+        public float throwGravity = 35f;
+        [Tooltip("Flight time per 100 m (clamped 1.0 .. 2.2 s): long enough to walk / dash out of the landing spot.")]
+        public float throwTimePer100m = 0.8f;
+
+        [Header("Roar (near pressure / counter): knockback all around")]
+        public float roarRange = 65f;
+        public float roarCooldown = 14f;
+        [Tooltip("Cooldown at or below 50 % HP (roars more often when enraged).")]
+        public float roarCooldownEnraged = 8f;
+        public float roarWindup = 0.8f;
+        public float roarHold = 1.0f;
+        public float roarDamage = 50f;
+        public float roarKnockback = 55f;
+        public float roarLift = 10f;
+        [Tooltip("Light damage to facades / props only (no large collapse).")]
+        public float roarBuildingDamage = 120f;
+        [Tooltip("Robot kept within close range this long -> roar wanted (pressure).")]
+        public float roarPressureTime = 2.5f;
+        [Tooltip("Damage taken within ~2 s above this -> roar wanted (counter).")]
+        public float roarCounterDamage = 150f;
+
+        [Header("Impacts on the robot (claw / tail push, see TryHit)")]
+        [Tooltip("Claw / smash: short heavy shove (m/s), no loss of control.")]
+        public float clawPush = 22f;
+        [Tooltip("Tail: real knockback (m/s) with a short stun; can throw the robot into buildings.")]
+        public float tailKnockback = 38f;
+        public float tailKnockbackStun = 0.35f;
+
+        [Header("Pushed by the robot (finisher / booster punch)")]
+        [Tooltip("Push speed decay (1/s).")]
+        public float pushDamping = 4f;
+        [Tooltip("Pushed into a building faster than this: impact damage at the contact (once per push).")]
+        public float pushImpactMinSpeed = 10f;
+        [Tooltip("Wall damage per m/s at the contact (booster punch shove ~40 m/s -> ~240 at the impact point: a dent; a lost ground section would collapse the whole building).")]
+        public float pushImpactDamagePerSpeed = 6f;
+
+
+        [Header("Attack selection")]
+        [Tooltip("Robot airborne longer than this: no ground slam / ram; beam and throw are preferred.")]
+        public float airborneAvoidGround = 1.0f;
+        [Tooltip("After the kaiju knocked the robot back, no further knockback / stun attack for this long (no stun-lock).")]
+        public float knockbackLockout = 3f;
 
         [Header("Recovery / reactions")]
         public float recoverMin = 0.6f;
@@ -135,7 +253,29 @@ namespace CowMeat.Kaiju
         private readonly HashSet<Health> swingHits = new HashSet<Health>();
         // One set per attack: a building / piece is damaged at most once by one swing, spin, smash or ram.
         private readonly HashSet<CowMeat.City.IDamageable> cityHits = new HashSet<CowMeat.City.IDamageable>();
-        private float nextRamTime, nextObstacleTime;
+        private float nextRamTime, nextObstacleTime, nextGrabTime;
+        private CowMeat.Player.PlayerRobotController heldRobot;
+        private Vector3 heldValid;      // last held robot position whose capsule was clear of buildings
+        private float heldBlockedTime;  // how long the wanted hold position has been inside a building
+        private float nextSlamTime, nextThrowTime, nextRoarTime, knockLockUntil;
+        private float robotAirTime, closeTime, recentDamage;
+        private KaijuState lastAttack = KaijuState.Idle;
+        private int repeatCount;
+        private CowMeat.Player.PlayerRobotController cachedRobot;
+        private Health cachedRobotFor;
+        private Transform handR, handL;
+        private KaijuWeakPoints weak;
+        private float MoveFactor => weak ? weak.MoveFactor : 1f;
+        private bool BothArmsOut => weak && weak.BothArmsDisabled;
+        private bool AnyArmOut => weak && weak.AnyArmDisabled;
+        private int LegsOut => weak ? weak.LegsDisabled : 0;
+        /// <summary>Weak-point state (HUD / tests). Null without the animated model.</summary>
+        public KaijuWeakPoints WeakPoints => weak;
+        private KaijuThrownDebris heldChunk;
+        private Vector3 pushVel;
+        private bool pushImpactDone;
+        private readonly HashSet<CowMeat.City.IDamageable> pushHits = new HashSet<CowMeat.City.IDamageable>();
+        private readonly List<(KaijuState state, float weight)> options = new List<(KaijuState, float)>();
         // Last sideways contact of the capsule with a building (OnControllerColliderHit).
         private float blockedTime = -10f;
         private Vector3 blockedPoint;
@@ -169,6 +309,18 @@ namespace CowMeat.Kaiju
             cc.excludeLayers = 1 << CombatLayers.Debris;
             nextBeamTime = Time.time + 4f;
             nextRamTime = Time.time + 6f;
+            nextSlamTime = Time.time + 5f;
+            nextThrowTime = Time.time + 8f;
+            nextGrabTime = Time.time + 6f;
+            nextRoarTime = Time.time + 10f;
+            handR = FindDeep(transform, "Bip01 R Hand");
+            if (rig && rig.animator && !GetComponent<KaijuLungeSync>()) gameObject.AddComponent<KaijuLungeSync>();
+            handL = FindDeep(transform, "Bip01 L Hand");
+            if (rig && rig.animator)
+            {
+                weak = GetComponent<KaijuWeakPoints>();
+                if (!weak) weak = gameObject.AddComponent<KaijuWeakPoints>();
+            }
         }
 
         private void OnEnable()
@@ -181,6 +333,7 @@ namespace CowMeat.Kaiju
 
         private void OnDisable()
         {
+            DropHeldRobot();
             if (Instance == this) Instance = null;
             if (Health != null)
             {
@@ -189,9 +342,59 @@ namespace CowMeat.Kaiju
             }
         }
 
+        private float baseCcHeight = -1f, appliedKneel;
+        private Vector3 baseCcCenter, baseBlockerCenter;
+        private CapsuleCollider torsoBlocker;
+
+        /// <summary>
+        /// Kneel (both legs out): the model sinks up to kneelDepth, so the controller capsule's top and the torso blocker
+        /// come down by the same amount (bottom stays on the street: no ground penetration, no jump). Weak-point volumes
+        /// are on bones and follow the model by themselves. Restored when the kaiju gets up.
+        /// </summary>
+        private void SyncKneelVolumes()
+        {
+            float off = rig && State != KaijuState.Dead ? rig.KneelOffset : 0f;
+            if (Mathf.Abs(off - appliedKneel) < 0.05f) return;
+            if (baseCcHeight < 0f) { baseCcHeight = cc.height; baseCcCenter = cc.center; }
+            if (!torsoBlocker)
+            {
+                var b = transform.Find("TorsoBlocker");
+                if (b) { torsoBlocker = b.GetComponent<CapsuleCollider>(); baseBlockerCenter = torsoBlocker.center; }
+            }
+            off = Mathf.Min(off, Mathf.Max(0f, baseCcHeight - cc.radius * 2f - 0.1f));
+            appliedKneel = off;
+            cc.height = baseCcHeight - off;
+            cc.center = baseCcCenter - Vector3.up * off * 0.5f;
+            if (torsoBlocker) torsoBlocker.center = baseBlockerCenter - Vector3.up * off;
+        }
+
+        private void LateUpdate() => SyncKneelVolumes();
+
+        private bool haltedForBattleEnd;
+
+        /// <summary>Battle over (robot destroyed / city lost): the kaiju stops where it is (no further attacks or city damage).</summary>
+        private void HaltForBattleEnd()
+        {
+            if (haltedForBattleEnd && State == KaijuState.Idle) return;
+            haltedForBattleEnd = true;
+            StopAllCoroutines();
+            extraMove = Vector3.zero;
+            pushVel = Vector3.zero;
+            if (beam) beam.HideAll();
+            if (heldChunk) { heldChunk.Drop(); heldChunk = null; }
+            DropHeldRobot();
+            if (rig)
+            {
+                rig.armRaise = rig.armStrike = rig.tailLift = rig.tailCoil = rig.redFlash = rig.jawOpen = rig.beamRear = rig.aimWeight = 0f;
+            }
+            State = KaijuState.Idle;
+        }
+
         private void Update()
         {
             if (State == KaijuState.Dead) return;
+            if (CombatGameManager.BattleOver) { HaltForBattleEnd(); return; }
+            if (CombatGameManager.InputBlocked) return; // title / countdown / pause: no new attack is chosen before the fight
             float dt = Time.deltaTime;
 
             if (Time.time >= nextTargetSearch || (Target && Target.IsDead))
@@ -200,9 +403,32 @@ namespace CowMeat.Kaiju
                 Target = Health.Find(Team.Player);
             }
             if (Time.time > staggerDecayTime) staggerAccum = 0f;
+            recentDamage *= Mathf.Exp(-dt / 2f);
+            var robot = Robot;
+            robotAirTime = robot && robot.IsAirborne ? robotAirTime + dt : 0f;
 
             Vector3 horizontal = extraMove;
             if (State == KaijuState.Idle || State == KaijuState.Chase) horizontal += UpdateChase(dt);
+            if (pushVel.sqrMagnitude > 0.01f)
+            {
+                horizontal += pushVel;
+                // Shoved into a building hard enough: the wall takes the hit where the body met it (once per push).
+                if (!pushImpactDone && BlockedByBuilding && pushVel.magnitude >= pushImpactMinSpeed)
+                {
+                    pushImpactDone = true;
+                    float sp = pushVel.magnitude;
+                    pushHits.Clear();
+                    var bp = blockedPoint + Vector3.up * 15f; // body height at the contact
+                    DestructionUtility.Explode(bp, 12f, sp * pushImpactDamagePerSpeed, 12f, CombatLayers.WorldMask, pushHits);                    var dm = DebrisManager.Instance;
+                    dm.EmitCloud(bp, 10f, 4, 6f);
+                    dm.EmitChunks(new Bounds(bp, Vector3.one * 10f), -pushVel.normalized * 4f + Vector3.up * 6f, 8f, 8);
+                    CombatFX.Play(CombatFX.Sfx.Crash, bp, 1f, 0.85f);
+                    KaijuShockwave.ShakeAt(bp, 1.6f, 0.35f);
+                    pushVel *= 0.2f; // the wall stops the body
+                }
+                pushVel *= Mathf.Exp(-pushDamping * dt);
+                if (pushVel.sqrMagnitude < 0.25f) pushVel = Vector3.zero;
+            }
 
             if (cc.enabled)
             {
@@ -230,32 +456,17 @@ namespace CowMeat.Kaiju
             float dist = to.magnitude;
             float angle = Vector3.Angle(transform.forward, to);
             TurnToward(to, turnSpeed, dt);
+            if (!autoAttack) return Vector3.zero; // attack lab: attacks only on request
 
             // --- attack choice
-            bool beamReady = Time.time >= nextBeamTime;
-            bool tailReady = Time.time >= nextTailTime;
-            if (dist < clawRange && angle < 45f)
-            {
-                if (tailReady && Random.value < tailRandomChance) { StartAttack(TailRoutine()); return Vector3.zero; }
-                StartAttack(ClawRoutine());
-                return Vector3.zero;
-            }
-            if (dist < tailRange && angle > 70f && tailReady) { StartAttack(TailRoutine()); return Vector3.zero; }
-            if (beamReady && angle < 50f && (dist > beamMinRange || (dist > beamLosMinRange && HasLineOfSight())))
-            {
-                StartAttack(BeamRoutine());
-                return Vector3.zero;
-            }
-            if (Time.time >= nextRamTime && dist > ramMinRange && dist < ramMaxRange && angle < 20f && RamPathClear())
-            {
-                StartAttack(RamRoutine());
-                return Vector3.zero;
-            }
+            closeTime = dist < clawRange + 10f ? closeTime + dt : 0f;
+            if (dist < tailRange && angle > 70f && Time.time >= nextTailTime) { StartAttack(TailRoutine(), KaijuState.TailWindup); return Vector3.zero; }
+            if (ChooseAttack(dist, angle)) return Vector3.zero;
 
             // --- move: walk forward while roughly facing the target. Buildings block the capsule; only while actually
             // pressed against one does the body push damage it (weakly). Staying blocked -> obstacle attack (UpdateStuck).
             if (dist <= stopDistance || angle > 75f) return Vector3.zero;
-            float speed = walkSpeed * Mathf.Clamp01(1.2f - angle / 75f);
+            float speed = walkSpeed * MoveFactor * Mathf.Clamp01(1.2f - angle / 75f); // disabled legs: slower
             if (BlockedByBuilding && Time.time >= nextPloughTime)
             {
                 nextPloughTime = Time.time + ploughInterval;
@@ -268,6 +479,160 @@ namespace CowMeat.Kaiju
         {
             stuckTimer = 0f;
             StartCoroutine(routine);
+        }
+        private void StartAttack(IEnumerator routine, KaijuState kind)
+        {
+            repeatCount = kind == lastAttack ? repeatCount + 1 : 0;
+            lastAttack = kind;
+            StartAttack(routine);
+        }
+
+        /// <summary>
+        /// Weighted pick among the attacks that fit now. Near: claw, tail, ground slam (+ roar on pressure / counter).
+        /// Mid: ram, throw. Far: beam, throw. Robot airborne for a while -> no slam / ram, beam and throw weigh more.
+        /// Same attack again weighs 35 %, a third time in a row is excluded. No knockback / stun attack (ram, slam,
+        /// throw, roar) while the knockback lockout runs. Returns true if an attack started.
+        /// </summary>
+        private bool ChooseAttack(float dist, float angle)
+        {
+            float now = Time.time;
+            var robot = Robot;
+            bool airborne = robotAirTime > airborneAvoidGround;
+            bool locked = now < knockLockUntil || (robot && robot.IsKnockedBack);
+            bool enraged = Health.Ratio <= 0.5f;
+            options.Clear();
+
+            if (dist < clawRange && angle < 45f)
+            {
+                if (!BothArmsOut) Add(KaijuState.ClawWindup, (airborne ? 1f : 3f) * (AnyArmOut ? 0.6f : 1f)); // one arm left: claws less
+                if (now >= nextTailTime) Add(KaijuState.TailWindup, 3f * tailRandomChance * (AnyArmOut ? 2f : 1f));
+                if (now >= nextSlamTime && !airborne && !locked && LegsOut < 2) Add(KaijuState.SlamWindup, 2f);
+            }
+            if (now >= nextRoarTime && !locked && dist < roarRange * 0.85f && (closeTime > roarPressureTime || recentDamage > roarCounterDamage))
+                Add(KaijuState.RoarWindup, (enraged ? 6f : 3f) * (AnyArmOut ? 1.5f : 1f));
+            if (now >= nextBeamTime && angle < 50f && (dist > beamMinRange || (dist > beamLosMinRange && HasLineOfSight())))
+                Add(KaijuState.BeamCharge, (airborne ? 4f : 2f) * (AnyArmOut || LegsOut > 0 ? 1.6f : 1f));
+            if (now >= nextRamTime && !locked && !airborne && LegsOut == 0 && dist > ramMinRange && dist < ramMaxRange && angle < 20f && RamPathClear())
+                Add(KaijuState.RamWindup, 2f);
+            if (now >= nextGrabTime && !locked && !airborne && !BothArmsOut && dist < grabRange && angle < 35f && robot && robot.CanBeGrabbed)
+                Add(KaijuState.GrabWindup, 2.2f * (AnyArmOut ? 0.5f : 1f)); // one arm left: grabs less
+            if (now >= nextThrowTime && !locked && !BothArmsOut && dist > throwMinRange && dist < throwMaxRange && angle < 60f && HasLineOfSight())
+                Add(KaijuState.ThrowPickup, airborne ? 3f : 1.5f);
+            if (options.Count == 0) return false;
+
+            float total = 0f;
+            foreach (var o in options) total += o.weight;
+            if (total <= 0f) return false;
+            float r = Random.value * total;
+            var pick = options[options.Count - 1].state;
+            foreach (var o in options)
+            {
+                r -= o.weight;
+                if (r <= 0f) { pick = o.state; break; }
+            }
+            switch (pick)
+            {
+                case KaijuState.ClawWindup: StartAttack(ClawRoutine(), pick); break;
+                case KaijuState.TailWindup: StartAttack(TailRoutine(), pick); break;
+                case KaijuState.SlamWindup: StartAttack(SlamRoutine(), pick); break;
+                case KaijuState.RoarWindup: StartAttack(RoarRoutine(), pick); break;
+                case KaijuState.BeamCharge: StartAttack(BeamRoutine(), pick); break;
+                case KaijuState.RamWindup: StartAttack(RamRoutine(), pick); break;
+                case KaijuState.ThrowPickup: StartAttack(ThrowRoutine(), pick); break;
+                case KaijuState.GrabWindup: StartAttack(GrabRoutine(), pick); break;
+            }
+            return true;
+        }
+
+        private void Add(KaijuState s, float w)
+        {
+            if (s == lastAttack) w *= repeatCount >= 1 ? 0f : 0.35f; // never three times in a row
+            if (w > 0f) options.Add((s, w));
+        }
+
+        /// <summary>
+        /// Robot hit reaction: upper body sways away from <paramref name="dir"/> (strength ~0.5 jab .. 1.5 heavy) and an
+        /// optional shove (m/s along dir) that really moves the capsule (CharacterController: stops at buildings, and a
+        /// hard shove into one damages it). Does not interrupt the current attack (use Stun for that).
+        /// </summary>
+        public void TakeImpact(Vector3 dir, float sway, float pushSpeed)
+        {
+            if (State == KaijuState.Dead) return;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 1e-4f) dir = -transform.forward;
+            dir.Normalize();
+            if (rig) rig.HitFrom(dir, sway);
+            if (pushSpeed > 0f) Push(dir * pushSpeed);
+        }
+
+        private void Push(Vector3 v)
+        {
+            if (v.sqrMagnitude > pushVel.sqrMagnitude) pushVel = v; // strongest shove wins (no stacking)
+            pushImpactDone = false;
+        }
+
+        /// <summary>An attack of this kaiju knocked / stunned the robot: no further knockback attack for a while.</summary>
+        public void NotifyRobotKnockback() => knockLockUntil = Time.time + knockbackLockout;
+
+        /// <summary>Test / debug hook: starts an attack now (ignores range and cooldown). Not used in normal play.</summary>
+        /// <summary>
+        /// Attack lab: whatever is running is cleanly cancelled (beam hidden, held robot / chunk dropped, pose reset), then
+        /// the requested attack starts at once (cooldowns are not consulted: the attack routines are started directly).
+        /// The normal fight's patterns / numbers are not touched.
+        /// </summary>
+        public bool LabStartAttack(KaijuState kind)
+        {
+            LabCancel();
+            return DebugStartAttack(kind);
+        }
+
+        public void LabCancel()
+        {
+            if (State == KaijuState.Dead) return;
+            StopAllCoroutines();
+            extraMove = Vector3.zero;
+            pushVel = Vector3.zero;
+            if (beam) beam.HideAll();
+            if (heldChunk) { heldChunk.Drop(); heldChunk = null; }
+            DropHeldRobot();
+            if (rig)
+            {
+                rig.armRaise = rig.armStrike = rig.tailLift = rig.tailCoil = rig.redFlash = rig.jawOpen = rig.spineGlow = 0f;
+                rig.beamRear = 0f;
+                rig.aimWeight = 0f;
+            }
+            State = KaijuState.Chase;
+        }
+
+        public bool DebugStartAttack(KaijuState kind)
+        {
+            if (State != KaijuState.Chase && State != KaijuState.Idle) return false;
+            switch (kind)
+            {
+                case KaijuState.SlamWindup: StartAttack(SlamRoutine(), kind); return true;
+                case KaijuState.ThrowPickup: StartAttack(ThrowRoutine(), kind); return true;
+                case KaijuState.RoarWindup: StartAttack(RoarRoutine(), kind); return true;
+                case KaijuState.ClawWindup: StartAttack(ClawRoutine(), kind); return true;
+                case KaijuState.TailWindup: StartAttack(TailRoutine(), kind); return true;
+                case KaijuState.BeamCharge: StartAttack(BeamRoutine(), kind); return true;
+                case KaijuState.RamWindup: StartAttack(RamRoutine(), kind); return true;
+                case KaijuState.GrabWindup: if (BothArmsOut) return false; StartAttack(GrabRoutine(), kind); return true;
+            }
+            return false;
+        }
+
+        private CowMeat.Player.PlayerRobotController Robot
+        {
+            get
+            {
+                if (!HasTarget()) return null;
+                if (cachedRobotFor != Target)
+                {
+                    cachedRobotFor = Target;
+                    cachedRobot = Target.GetComponent<CowMeat.Player.PlayerRobotController>();
+                }
+                return cachedRobot;
+            }
         }
 
         private void UpdateStuck(Vector3 wanted, Vector3 before, float dt)
@@ -303,8 +668,80 @@ namespace CowMeat.Kaiju
                 TurnToward(to, turnSpeed * 2f, Time.deltaTime);
                 yield return null;
             }
-            if (Random.value < 0.4f) yield return ClawRoutine();
+            if (BothArmsOut) yield return BashRoutine();
+            else if (Random.value < 0.4f) yield return ClawRoutine();
             else yield return SmashRoutine();
+        }
+
+        /// <summary>Both arms disabled: lowers the head and rams the building in the way with the body (city only).</summary>
+        private IEnumerator BashRoutine()
+        {
+            State = KaijuState.RamWindup;
+            float t = 0f;
+            while (t < 0.5f)
+            {
+                t += Time.deltaTime;
+                float u = t / 0.5f;
+                rig.beamRear = -0.7f * u;
+                rig.redFlash = 0.5f + 0.5f * Mathf.Sin(t * 28f);
+                extraMove = -transform.forward * 4f * (1f - u);
+                yield return null;
+            }
+            State = KaijuState.Ram;
+            rig.redFlash = 0f;
+            cityHits.Clear();
+            t = 0f;
+            bool hit = false;
+            while (t < 0.4f && !hit)
+            {
+                t += Time.deltaTime;
+                extraMove = transform.forward * 28f;
+                if (t > 0.08f && BlockedByBuilding) hit = true;
+                yield return null;
+            }
+            extraMove = Vector3.zero;
+            var p = hit ? blockedPoint : transform.position + transform.forward * 20f;
+            foreach (float h in new[] { 8f, 24f, 40f })
+                DestructionUtility.Explode(new Vector3(p.x, transform.position.y + h, p.z), smashRadius, smashDamage * 0.8f, 10f, CombatLayers.WorldMask, cityHits);
+            DebrisManager.Instance.EmitCloud(p + Vector3.up * 10f, 12f, 5, 6f);
+            CombatFX.Play(CombatFX.Sfx.Crash, p, 1f, 0.85f);
+            KaijuShockwave.ShakeAt(p, 1.5f, 0.3f);
+            rig.beamRear = 0f;
+            yield return Recover(0.4f, 0.6f);
+        }
+
+        /// <summary>Claw hit volume offset: centred with both arms, toward the remaining arm with one.</summary>
+        private float ClawSide()
+        {
+            if (!weak) return 0f;
+            if (weak.ArmDisabled(false)) return -10f; // right arm out -> left arm swipe
+            if (weak.ArmDisabled(true)) return 10f;
+            return 0f;
+        }
+
+        // ------------------------------------------------------------------ weak-point reactions (KaijuWeakPoints)
+
+        /// <summary>Head gauge full: big stagger with the head dropped; any beam is cancelled and locked out for a while.</summary>
+        public void HeadStagger(float seconds, float beamLockout)
+        {
+            if (State == KaijuState.Dead) return;
+            Stun(seconds, -transform.forward, 4f, 1f, false);
+            nextBeamTime = Mathf.Max(nextBeamTime, Time.time + beamLockout);
+        }
+
+        /// <summary>An arm gave in: a jolt; anything that arm was holding is dropped.</summary>
+        public void OnArmDisabled(bool left)
+        {
+            if (State == KaijuState.Dead) return;
+            if (rig) rig.HitFrom(left ? transform.right : -transform.right, 1.4f);
+            if (heldChunk) Stun(0.8f, -transform.forward, 3f);
+        }
+
+        /// <summary>Second leg gave in: falls to its knees for a long groggy, then stays low and slow.</summary>
+        public void OnBothLegsDisabled(float downSeconds)
+        {
+            if (State == KaijuState.Dead) return;
+            Stun(downSeconds, -transform.forward, 0f, 0.6f, true);
         }
 
         // ------------------------------------------------------------------ attacks
@@ -313,6 +750,7 @@ namespace CowMeat.Kaiju
         {
             State = KaijuState.ClawWindup;
             rig.armSide = Random.value < 0.5f ? -1f : 1f;
+            swingHits.Clear(); // one robot hit per claw swing (windup end + active window)
             float t = 0f;
             while (t < clawWindup)
             {
@@ -320,13 +758,13 @@ namespace CowMeat.Kaiju
                 rig.armRaise = Mathf.SmoothStep(0f, 1f, t / clawWindup);
                 rig.redFlash = 0.5f + 0.5f * Mathf.Sin(t * 30f);
                 if (t < clawWindup - 0.15f && HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed * 1.3f, Time.deltaTime);
+                if (t > clawWindup - 0.1f) ClawHandSweep(clawRadius * 0.65f, clawDamage); // hand arriving (one hit per swing: swingHits)
                 yield return null;
             }
 
             State = KaijuState.Claw;
             rig.redFlash = 0f;
             rig.armStrike = 1f;
-            swingHits.Clear();
             cityHits.Clear();
             bool cityHit = false;
             t = 0f;
@@ -334,9 +772,14 @@ namespace CowMeat.Kaiju
             {
                 t += Time.deltaTime;
                 var f = transform.forward;
-                var a = transform.position + f * clawReach + Vector3.up * 6f;
-                var b = transform.position + f * clawReach + Vector3.up * 46f;
-                HitPlayerCapsule(a, b, clawRadius, clawDamage);
+                // Hit where the claw really is: the faster-moving hand bone, swept from its last position (no early /
+                // late hit against a fixed volume). Fallback without bones: the old volume in front.
+                if (!ClawHandSweep(clawRadius * 0.65f, clawDamage))
+                {
+                    var a = transform.position + f * clawReach + Vector3.up * 6f + transform.right * ClawSide();
+                    var b = transform.position + f * clawReach + Vector3.up * 46f + transform.right * ClawSide();
+                    HitPlayerCapsule(a, b, clawRadius, clawDamage, true);
+                }
                 if (!cityHit && t >= clawActive * 0.4f)
                 {
                     cityHit = true;
@@ -349,6 +792,26 @@ namespace CowMeat.Kaiju
             rig.armRaise = 0f;
             rig.armStrike = 0f;
             yield return Recover();
+        }
+
+        private Vector3 prevHandL, prevHandR;
+        private int handSweepFrame = -10;
+
+        /// <summary>Capsule from the striking hand's previous to current position (the faster of the two hands).</summary>
+        private bool ClawHandSweep(float radius, float damage)
+        {
+            if (!handL || !handR) return false;
+            var l = handL.position;
+            var r = handR.position;
+            if (Time.frameCount - handSweepFrame > 2) { prevHandL = l; prevHandR = r; } // first frame of a swing
+            handSweepFrame = Time.frameCount;
+            bool right = (r - prevHandR).sqrMagnitude >= (l - prevHandL).sqrMagnitude;
+            var from = right ? prevHandR : prevHandL;
+            var to = right ? r : l;
+            prevHandL = l;
+            prevHandR = r;
+            HitPlayerCapsule(from, to, radius, damage, true);
+            return true;
         }
 
         private IEnumerator TailRoutine()
@@ -401,7 +864,7 @@ namespace CowMeat.Kaiju
                 if (segs != null)
                 {
                     for (int i = 1; i < segs.Length; i++)
-                        if (segs[i]) HitPlayerSphere(segs[i].position, tailHitRadius + (segs.Length - i) * 0.5f, tailDamage);
+                        if (segs[i]) HitPlayerSphere(segs[i].position, tailHitRadius + (segs.Length - i) * 0.5f, tailDamage, true, true);
                     if (t >= nextCity)
                     {
                         nextCity = t + 0.1f;
@@ -419,41 +882,99 @@ namespace CowMeat.Kaiju
             yield return Recover();
         }
 
+        /// <summary>
+        /// Charge orb centre: just in front of the mouth along the head -> mouth direction of the animated bones (follows
+        /// every head movement, never buried in the jaw, never floating off where the beam aims).
+        /// </summary>
+        private Vector3 OrbPoint(float orbSize)
+        {
+            var head = HeadBone;
+            if (!head) return Mouth.position + transform.forward * (orbSize * 0.42f + 0.8f);
+            // Lizard biped head bone: -X runs from the skull out along the snout, +Y points under the jaw (measured).
+            // The rig's "Mouth" marker sits off to the side of the jaw, so the snout is taken from the bone itself: the orb
+            // rides on the animated head every frame, just in front of the open mouth.
+            var dir = -head.right;
+            var tip = head.position + dir * snoutLength + head.up * 1.5f;
+            return tip + dir * (orbSize * 0.5f + 0.6f);
+        }
+
+        [Tooltip("Head bone -> snout tip distance (m) for the beam orb / beam origin.")]
+        public float snoutLength = 9f;
+        private Transform headBone;
+        private Transform HeadBone => headBone ? headBone : (headBone = FindDeep(transform, "Bip01 Head"));
+
         private IEnumerator BeamRoutine()
         {
             State = KaijuState.BeamCharge;
             nextBeamTime = float.MaxValue; // set properly when the beam ends
             beam.HideAim(); // no aim laser / path preview: the growing orb and its light are the telegraph
+            extraMove = Vector3.zero;
+            pushVel = Vector3.zero;
+
+            // --- 1) brace: the kaiju stops dead (no walking, no shove), squares up to the robot, jaw parts slightly.
+            float t = 0f;
+            while (t < beamBrace)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / beamBrace);
+                extraMove = Vector3.zero;
+                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed, Time.deltaTime);
+                rig.beamRear = 0.12f * u;
+                rig.jawOpen = 0.15f * u;
+                rig.spineGlow = 0.15f * u;
+                yield return null;
+            }
+
+            // --- 2) charge: planted; only the head / upper body track the robot (body turns only past the head limit).
+            // An energy orb forms in front of the mouth, grows and throbs while energy gathers.
             beam.BeginCharge(Mouth.position);
             Vector3 tracked = HasTarget() ? (TargetPoint() - Mouth.position).normalized : transform.forward;
-            const float orbOffset = 4f; // orb centre in front of the mouth
-
-            // --- charge: stop, turn body + head to the robot, jaw opens wide, orb grows and throbs, energy gathers.
-            // The aim already tracks at the limited speed, so a robot moving at the end is not hit instantly.
-            float t = 0f;
+            t = 0f;
             while (t < beamCharge)
             {
                 t += Time.deltaTime;
                 float u = Mathf.Clamp01(t / beamCharge);
                 float pulse = 0.5f + 0.5f * Mathf.Sin(t * Mathf.Lerp(8f, 34f, u));
-                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed, Time.deltaTime);
+                extraMove = Vector3.zero;
                 tracked = TrackTarget(tracked, Time.deltaTime);
+                if (Mathf.Abs(Vector3.SignedAngle(Flat(transform.forward), Flat(tracked), Vector3.up)) > beamHeadYawLimit * 0.6f)
+                    TurnToward(Flat(tracked), beamBodyTurnSpeed, Time.deltaTime);
                 rig.aimDir = tracked;
                 rig.aimWeight = 1f;
                 rig.spineGlow = Mathf.Lerp(0.15f, 1f, u) * Mathf.Lerp(0.5f, 1f, pulse);
                 rig.beamRear = 0.25f * Mathf.Clamp01(u * 3f);
                 rig.jawOpen = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u * 1.6f));
-                var orbPos = Mouth.position + tracked * orbOffset;
-                beam.ShowOrb(orbPos, Mathf.Lerp(1.5f, beamOrbSize, u * u) * (0.9f + 0.2f * pulse), u, pulse, u > 0.85f);
+                float orbSize = Mathf.Lerp(2f, beamOrbSize, Mathf.Sqrt(u)) * (0.9f + 0.2f * pulse);
+                var orbPos = OrbPoint(orbSize);
+                beam.ShowOrb(orbPos, orbSize, u, pulse, false);
                 beam.SetMouthGlow(orbPos, u * (0.6f + 0.4f * pulse));
                 beam.ChargeFx(orbPos, u);
+                yield return null;
+            }
+
+            // --- 3) lock: aim frozen, full orb flickers white for a beat (last cue to dodge), then it fires.
+            State = KaijuState.BeamLock;
+            CombatFX.Play(CombatFX.Sfx.Charge, Mouth.position, 0.6f, 1.5f);
+            t = 0f;
+            while (t < beamLock)
+            {
+                t += Time.deltaTime;
+                extraMove = Vector3.zero;
+                rig.aimDir = tracked;
+                rig.aimWeight = 1f;
+                rig.jawOpen = 1f;
+                rig.spineGlow = 1f;
+                float lockSize = beamOrbSize * (1.05f + 0.12f * Mathf.Sin(t * 60f));
+                var orbPos = OrbPoint(lockSize);
+                beam.ShowOrb(orbPos, lockSize, 1f, 1f, true);
+                beam.SetMouthGlow(orbPos, 1f);
                 yield return null;
             }
 
             // --- fire: the beam leaves the orb at the mouth and keeps tracking the robot at beamTrackDegPerSec
             // (head + upper body turn; the body stays planted unless the head would twist past its limit).
             State = KaijuState.BeamFire;
-            beam.BeginFire(Mouth.position);
+            beam.BeginFire(OrbPoint(beamOrbSize));
             float nextTick = 0f;
             float lastDist = beamLength;
             bool impactVisible = false;
@@ -473,16 +994,21 @@ namespace CowMeat.Kaiju
                 rig.jawOpen = 1f;
                 rig.beamRear = 0.1f;
 
-                var origin = Mouth.position;
-                beam.ShowOrb(origin + dir * orbOffset, beamOrbSize * (0.65f + 0.1f * Mathf.Sin(t * 50f)), 1f, 1f, false);
+                // The beam leaves from the orb's centre at the mouth (same point every frame as the orb).
+                float fireOrb = beamOrbSize * (0.65f + 0.1f * Mathf.Sin(t * 50f));
+                var origin = OrbPoint(beamOrbSize * 0.7f);
+                beam.ShowOrb(origin, fireOrb, 1f, 1f, false);
                 if (t >= nextTick)
                 {
                     nextTick = t + beamTick;
-                    var r = DestructionUtility.FireBeam(origin, dir, beamLength, beamRadius, beamWorldDamage, beamPenetration,
+                    DestructionUtility.BeamResult r;
+                    using (CowMeat.City.Building.Local(beamRadius + 1f)) // section buildings: the beam bores a hole where it rests
+                        r = DestructionUtility.FireBeam(origin, dir, beamLength, beamRadius, beamWorldDamage, beamPenetration,
                                                         CombatLayers.WorldMask, beamDetachBelowPower, beamSectionDamageScale);
                     lastDist = Vector3.Distance(origin, r.end);
                     impactVisible = r.stopped;
                     // The robot is not in the world mask: if it stands in front of the world hit, the beam ends on it.
+                    // Only what is in front of the beam's end is hit (cover behind a surviving wall works).
                     float robotDist = BeamHitPlayer(origin, dir, lastDist, beamPlayerDps * beamTick);
                     if (robotDist >= 0f && robotDist < lastDist)
                     {
@@ -595,7 +1121,7 @@ namespace CowMeat.Kaiju
                     CombatFX.HitStop(0.08f);
                     CowMeat.Player.ThirdPersonCamera.Shake(2.2f, 0.4f);
                     var robot = h.GetComponent<CowMeat.Player.PlayerRobotController>();
-                    if (robot) robot.ApplyKnockback(dir * ramKnockback + Vector3.up * ramLift, 0.9f);
+                    if (robot) { robot.ApplyKnockback(dir * ramKnockback + Vector3.up * ramLift, 0.9f); NotifyRobotKnockback(); }
                 }
                 if (hitRobot) break;
                 if (t > 0.15f && BlockedByBuilding) { hitWall = true; break; }
@@ -655,27 +1181,114 @@ namespace CowMeat.Kaiju
 
         // ------------------------------------------------------------------ player hit helpers
 
-        private void TryHit(Collider c, float damage, Vector3 from)
+        private void TryHit(Collider c, float damage, Vector3 from, bool parryable = false, bool strong = false)
         {
             var h = c.GetComponentInParent<Health>();
             if (h == null || !h.IsHostileTo(Team.Kaiju) || h.Invulnerable || swingHits.Contains(h)) return;
             swingHits.Add(h); // only after a real hit: dodging (i-frames) during the window does not consume the swing
             var point = c.ClosestPoint(from);
+            var robot = h.GetComponent<CowMeat.Player.PlayerRobotController>();
+            if (robot)
+            {
+                var shove = Flat(h.transform.position - transform.position);
+                shove = shove.sqrMagnitude > 1e-3f ? shove.normalized : transform.forward;
+                // Reaction first, in the same frame as the contact: the hit pose / shove start with the damage flash.
+                robot.MeleeHitReaction(point, shove);
+                h.ApplyDamage(damage, point);
+                // Normal hit: short heavy shove; tail: real knockback (strong, can hit buildings), no stun-lock chains.
+                if (strong && Time.time >= knockLockUntil)
+                {
+                    robot.ApplyKnockback(shove * tailKnockback + Vector3.up * 6f, tailKnockbackStun);
+                    NotifyRobotKnockback();
+                }
+                else robot.ApplyHitImpulse(shove * clawPush);
+                CombatFX.Hit(point, new Color(1f, 0.35f, 0.15f), 1.5f, CombatFX.Sfx.Heavy);
+                CombatFX.HitStop(0.035f); // short: the robot's reaction must not look delayed
+                return;
+            }
             h.ApplyDamage(damage, point);
             CombatFX.Hit(point, new Color(1f, 0.35f, 0.15f), 1.5f, CombatFX.Sfx.Heavy);
             CombatFX.HitStop(0.06f);
         }
 
-        private void HitPlayerSphere(Vector3 center, float radius, float damage)
+        private void HitPlayerSphere(Vector3 center, float radius, float damage, bool parryable = false, bool strong = false)
         {
             int n = Physics.OverlapSphereNonAlloc(center, radius, Buf, CombatLayers.KaijuAttackMask, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++) TryHit(Buf[i], damage, center);
+            for (int i = 0; i < n; i++)
+            {
+                TryHit(Buf[i], damage, center, parryable, strong);
+                if (State == KaijuState.Stagger) return; // parried: this swing is over
+            }
         }
 
-        private void HitPlayerCapsule(Vector3 a, Vector3 b, float radius, float damage)
+        private void HitPlayerCapsule(Vector3 a, Vector3 b, float radius, float damage, bool parryable = false)
         {
             int n = Physics.OverlapCapsuleNonAlloc(a, b, radius, Buf, CombatLayers.KaijuAttackMask, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++) TryHit(Buf[i], damage, (a + b) * 0.5f);
+            for (int i = 0; i < n; i++)
+            {
+                TryHit(Buf[i], damage, (a + b) * 0.5f, parryable);
+                if (State == KaijuState.Stagger) return; // parried: this swing is over
+            }
+        }
+
+        /// <summary>
+        /// Interrupts whatever the kaiju is doing (attack coroutines stop, beam / held debris / pose params are cleaned up)
+        /// and staggers it for <paramref name="seconds"/>, pushed slightly along <paramref name="pushDir"/>.
+        /// Used by the robot's parry and booster punch. Ignored once dead.
+        /// </summary>
+        public void Stun(float seconds, Vector3 pushDir) => Stun(seconds, pushDir, 10f);
+
+        /// <summary>Stun with an explicit shove speed along pushDir (booster punch: strong, parry: light).</summary>
+        public void Stun(float seconds, Vector3 pushDir, float pushSpeed) => Stun(seconds, pushDir, pushSpeed, 0f, false);
+
+        /// <summary>Stun variant: <paramref name="headDown"/> 0..1 dips the head (head stagger), knockDown kneels.</summary>
+        public void Stun(float seconds, Vector3 pushDir, float pushSpeed, float headDown, bool knockDown)
+        {
+            if (State == KaijuState.Dead) return;
+            bool wasBeam = IsBeamActive;
+            StopAllCoroutines();
+            extraMove = Vector3.zero;
+            if (beam) beam.HideAll();
+            if (wasBeam) nextBeamTime = Time.time + beamCooldown;
+            if (heldChunk) { heldChunk.Drop(); heldChunk = null; }
+            DropHeldRobot();
+            if (rig)
+            {
+                rig.armRaise = rig.armStrike = rig.tailLift = rig.tailCoil = rig.redFlash = rig.jawOpen = rig.spineGlow = 0f;
+                rig.beamRear = 0f;
+                rig.aimWeight = 0f;
+            }
+            staggerAccum = 0f;
+            pushDir.y = 0f;
+            if (pushDir.sqrMagnitude < 1e-3f) pushDir = -transform.forward;
+            pushDir.Normalize();
+            if (rig) rig.HitFrom(pushDir, 1.2f);
+            if (pushSpeed > 0f) Push(pushDir * pushSpeed);
+            StartCoroutine(StunRoutine(seconds, headDown, knockDown));
+        }
+
+        private IEnumerator StunRoutine(float seconds, float headDown, bool knockDown)
+        {
+            State = KaijuState.Stagger; // KaijuRig plays the hit clip; the shove runs through pushVel
+            if (knockDown && rig) rig.kneel = 1f;
+            float t = 0f;
+            while (t < seconds)
+            {
+                t += Time.deltaTime;
+                if (rig)
+                {
+                    rig.redFlash = 0f;
+                    // Head drops fast, comes back up in the last third.
+                    if (headDown > 0f) rig.beamRear = -0.9f * headDown * Mathf.Clamp01(Mathf.Min(t / 0.25f, (seconds - t) / (seconds * 0.35f)));
+                }
+                yield return null;
+            }
+            if (rig)
+            {
+                rig.beamRear = 0f;
+                if (knockDown) rig.kneel = 0.3f; // gets up, but stays low and slow on two broken legs
+            }
+            State = KaijuState.Chase;
         }
 
         /// <summary>
@@ -708,6 +1321,7 @@ namespace CowMeat.Kaiju
         {
             if (State == KaijuState.Dead) return;
             if (rig) rig.Hit(amount / 150f);
+            recentDamage += amount;
             staggerAccum += amount;
             staggerDecayTime = Time.time + 1.5f;
             if (staggerAccum >= staggerThreshold && (State == KaijuState.Chase || State == KaijuState.Idle || State == KaijuState.Recover))
@@ -721,6 +1335,8 @@ namespace CowMeat.Kaiju
         private void OnDied(Health h)
         {
             StopAllCoroutines();
+            if (heldChunk) { heldChunk.Drop(); heldChunk = null; }
+            DropHeldRobot();
             if (beam) beam.HideAll();
             extraMove = Vector3.zero;
             State = KaijuState.Dead;
@@ -771,6 +1387,464 @@ namespace CowMeat.Kaiju
             }
             for (int i = 1; i <= 5; i++)
                 DestructionUtility.Explode(startPos + fallDir.normalized * (i * 11f) + Vector3.up * 6f, 14f, 1500f, 12f, CombatLayers.WorldMask);
+        }
+
+        // ------------------------------------------------------------------ new attacks
+
+        /// <summary>
+        /// Ground Slam: ~1 s telegraph (rears up, red flash, claw raised; attack1 timed so its down-strike + stomp land at
+        /// the slam), then a shockwave ring runs out along the ground from in front of the kaiju. The ring hits the robot
+        /// only where it passes and only near the ground: jump / hover over it, or dash through it (i-frames).
+        /// </summary>
+        private IEnumerator SlamRoutine()
+        {
+            State = KaijuState.SlamWindup;
+            nextSlamTime = Time.time + slamCooldown;
+            CombatFX.Play(CombatFX.Sfx.Heavy, transform.position + Vector3.up * 30f, 0.7f, 0.5f);
+            float t = 0f;
+            while (t < slamWindup)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / slamWindup);
+                rig.redFlash = 0.6f + 0.4f * Mathf.Sin(t * 26f);
+                rig.beamRear = 0.7f * Mathf.SmoothStep(0f, 1f, u); // rears up before coming down
+                rig.spineGlow = 0.6f * u;
+                if (u < 0.6f && HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed, Time.deltaTime);
+                yield return null;
+            }
+
+            State = KaijuState.Slam;
+            rig.redFlash = 0f;
+            rig.beamRear = -0.6f; // slams forward
+            var center = GroundPoint(transform.position + transform.forward * slamCenterForward);
+            cityHits.Clear();
+            DestructionUtility.Explode(center + Vector3.up * 6f, 16f, slamBuildingDamage * 1.5f, 10f, CombatLayers.WorldMask, cityHits);
+            var dm = DebrisManager.Instance;
+            dm.EmitCloud(center + Vector3.up * 2f, 14f, 10, 16f);
+            dm.EmitChunks(new Bounds(center, new Vector3(20f, 4f, 20f)), Vector3.up * 12f, 10f, 14);
+            CombatFX.Play(CombatFX.Sfx.Crash, center, 1f, 0.7f);
+            CombatFX.Play(CombatFX.Sfx.Heavy, center, 1f, 0.6f);
+            KaijuShockwave.ShakeAt(center, 2.4f, 0.5f);
+            KaijuShockwave.Spawn(this, center, new KaijuShockwave.Settings
+            {
+                startRadius = 6f, maxRadius = slamRingMaxRadius, speed = slamRingSpeed, width = slamRingWidth, hitHeight = slamHitHeight,
+                damage = slamDamage, stun = slamStun, push = slamPush,
+                buildingDamage = slamBuildingDamage, buildingRange = slamBuildingRange,
+                color = new Color(1f, 0.75f, 0.45f, 0.9f), lineWidth = 5f, lineHeight = 1.5f, dust = true,
+            });
+            yield return new WaitForSeconds(0.4f);
+            rig.beamRear = 0f;
+            rig.spineGlow = 0f;
+            yield return Recover(0.8f, 1.2f);
+        }
+
+        /// <summary>
+        /// Debris Throw: lean down and pick up a settled rubble chunk nearby (a copy; the original is hidden, so nothing is
+        /// counted twice) or tear up a street slab, raise it into the right hand, swing (attack1 timed so the release is
+        /// at the end of the windup) and lob it on a ballistic arc at where the robot is at release (no lead).
+        /// </summary>
+        private IEnumerator ThrowRoutine()
+        {
+            State = KaijuState.ThrowPickup;
+            nextThrowTime = Time.time + throwCooldown;
+            var f = transform.forward;
+            var chunk = KaijuThrownDebris.FromRubble(transform.position + f * 30f, throwSearchRadius, 4f, 22f);
+            if (!chunk)
+            {
+                float side = Random.value < 0.5f ? -1f : 1f;
+                chunk = KaijuThrownDebris.Fallback(GroundPoint(transform.position + f * 28f + transform.right * side * 10f), throwChunkSize);
+            }
+            chunk.damage = throwDamage;
+            chunk.knockback = throwKnockback;
+            chunk.buildingDamage = throwBuildingDamage;
+            chunk.gravity = throwGravity;
+            heldChunk = chunk;
+            var hand = weak && weak.ArmDisabled(false) ? (handL ? handL : Mouth) : (handR ? handR : Mouth);
+            chunk.Hold(this, hand, throwPickupTime, Vector3.down * 2f);
+            CombatFX.Play(CombatFX.Sfx.Crumble, chunk.transform.position, 0.8f, 0.8f);
+
+            float t = 0f;
+            while (t < throwPickupTime)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / throwPickupTime);
+                rig.beamRear = -0.7f * Mathf.Sin(u * Mathf.PI); // bends down to it, comes back up
+                rig.redFlash = 0.3f + 0.3f * Mathf.Sin(t * 20f);
+                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed, Time.deltaTime);
+                yield return null;
+            }
+
+            State = KaijuState.ThrowWindup; // KaijuRig starts attack1 so the release is at the end of this windup
+            t = 0f;
+            while (t < throwWindup)
+            {
+                t += Time.deltaTime;
+                rig.redFlash = 0.6f + 0.4f * Mathf.Sin(t * 30f);
+                rig.beamRear = 0.3f * Mathf.Clamp01(t / throwWindup);
+                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed * 1.3f, Time.deltaTime);
+                yield return null;
+            }
+
+            State = KaijuState.Throw;
+            rig.redFlash = 0f;
+            rig.beamRear = 0f;
+            if (chunk)
+            {
+                var target = HasTarget() ? Target.transform.position + Vector3.up * 20f : transform.position + f * 150f;
+                float d = Vector3.Distance(chunk.transform.position, target);
+                chunk.Launch(target, Mathf.Clamp(d / 100f * throwTimePer100m, 1.0f, 2.2f));
+            }
+            heldChunk = null;
+            yield return new WaitForSeconds(0.3f);
+            yield return Recover();
+        }
+
+        /// <summary>
+        /// Grab &amp; throw: ~1 s reach telegraph (attack1 lunge carries the hand forward), catch window checked against the
+        /// real hand bones (a disabled arm cannot catch; dash i-frames / knockback / reprotect dodge it), then the robot is
+        /// held at the hand (kept outside the kaiju's body and above the street), lifted while it struggles, and thrown
+        /// sideways toward a nearby building through the robot's knockback flight (which damages buildings on impact).
+        /// A miss leaves a longer opening.
+        /// </summary>
+        private IEnumerator GrabRoutine()
+        {
+            State = KaijuState.GrabWindup; // KaijuRig: attack1 with its hit frame at the end of the windup
+            nextGrabTime = Time.time + grabCooldown;
+            CombatFX.Play(CombatFX.Sfx.Heavy, transform.position + Vector3.up * 30f, 0.7f, 0.75f);
+            var robot = Robot;
+            var robotHealth = robot ? robot.GetComponent<Health>() : null;
+            bool dodged = false; // dash i-frames late in the reach / in the catch window = clean dodge
+            float t = 0f;
+            while (t < grabWindup)
+            {
+                t += Time.deltaTime;
+                if (t > grabWindup - 0.15f && robotHealth && robotHealth.Invulnerable && !robot.IsKnockedBack) dodged = true;
+                rig.redFlash = 0.5f + 0.5f * Mathf.Sin(t * 26f);
+                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed * 1.4f, Time.deltaTime);
+                yield return null;
+            }
+            rig.redFlash = 0f;
+
+            // Catch window: a working hand close enough to the robot's capsule.
+            State = KaijuState.Grab;
+            Transform hand = null;
+            t = 0f;
+            while (t < grabActive && !hand && !dodged)
+            {
+                t += Time.deltaTime;
+                if (robotHealth && robotHealth.Invulnerable && !robot.IsKnockedBack) { dodged = true; break; }
+                if (robot && robot.CanBeGrabbed)
+                {
+                    var col = robot.GetComponent<CharacterController>();
+                    float best = grabHandRadius;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        var hb = s == 0 ? handR : handL;
+                        if (!hb || (weak && weak.ArmDisabled(s == 1))) continue;
+                        float d = Vector3.Distance(col.ClosestPoint(hb.position), hb.position);
+                        if (d < best) { best = d; hand = hb; }
+                    }
+                }
+                if (!hand) yield return null;
+            }
+            if (!hand)
+            {
+                yield return Recover(grabMissRecover, grabMissRecover + 0.4f); // whiffed: opening for the player
+                yield break;
+            }
+
+            // Caught.
+            State = KaijuState.GrabHold;
+            heldRobot = robot;
+            heldValid = robot.transform.position; // the standing robot was clear
+            heldBlockedTime = 0f;
+            robot.MeleeHitReaction(hand.position, Vector3.zero); // hit pose on the catch frame, before the hold takes over
+            robot.BeginGrab();
+            var rh = robot.GetComponent<Health>();
+            rh.ApplyDamage(grabDamage, hand.position);
+            CombatFX.Hit(hand.position, new Color(1f, 0.45f, 0.2f), 1.8f, CombatFX.Sfx.Heavy);
+            CombatFX.HitStop(0.07f);
+            CowMeat.Player.ThirdPersonCamera.Shake(1.6f, 0.3f);
+            Vector3 throwDir = FindThrowDir();
+            t = 0f;
+            float nextStruggle = 0.15f;
+            Vector3 swingFrom = Vector3.zero;
+            float swingRadius = 0f, swingY = 0f, swingAngle = 0f;
+            while (t < grabHoldTime + grabThrowWindup)
+            {
+                if (!robot || !robot.IsGrabbed || heldRobot != robot) { heldRobot = null; yield return Recover(); yield break; } // died / released
+                if (heldBlockedTime > grabBlockedRelease)
+                {
+                    // Pinned against buildings: let go at the last clear spot (no throw), opening for the player.
+                    DropHeldRobot();
+                    yield return Recover(grabMissRecover, grabMissRecover + 0.3f);
+                    yield break;
+                }
+                t += Time.deltaTime;
+                if (t >= grabHoldTime && State != KaijuState.GrabThrow)
+                {
+                    State = KaijuState.GrabThrow; // procedural (no attack1: its lunge would drag the kaiju ~40 m): swing round to the throw side
+                    var off = Flat(robot.transform.position - transform.position);
+                    swingFrom = off.sqrMagnitude > 1e-3f ? off.normalized : transform.forward;
+                    swingRadius = Mathf.Max(off.magnitude, cc.radius + robot.GetComponent<CharacterController>().radius + 3f);
+                    swingY = robot.transform.position.y;
+                    swingAngle = Vector3.SignedAngle(swingFrom, throwDir, Vector3.up);
+                    // Swing the way round that is clear of buildings; if neither is, throw straight out from where it is.
+                    float other = swingAngle - Mathf.Sign(swingAngle) * 360f;
+                    if (!ArcClear(robot, swingFrom, swingRadius, swingY, swingAngle))
+                    {
+                        if (Mathf.Abs(swingAngle) > 1f && ArcClear(robot, swingFrom, swingRadius, swingY, other)) swingAngle = other;
+                        else { swingAngle = 0f; throwDir = swingFrom; }
+                    }
+                }
+                float lift = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / (grabHoldTime * 0.6f)));
+                rig.beamRear = State == KaijuState.GrabThrow ? 0.1f : 0.35f * lift; // rears up, lifting the robot
+                if (State == KaijuState.GrabThrow)
+                {
+                    // Procedural swing (not the clip's hand path, which whips across the body): round the kaiju to the throw side.
+                    float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - grabHoldTime) / Mathf.Max(0.05f, grabThrowWindup)));
+                    var dir = Quaternion.Euler(0f, swingAngle * u, 0f) * swingFrom;
+                    var p = transform.position + dir * swingRadius;
+                    p.y = Mathf.Max(GroundPoint(p).y + 2f, swingY + Mathf.Sin(u * Mathf.PI) * 4f);
+                    PlaceHeld(robot, p, Quaternion.LookRotation(-dir));
+                    rig.HitFrom(-dir, 0.5f * Time.deltaTime * 8f); // torso twists with the swing
+                }
+                else HoldRobotAt(robot, hand, lift);
+                if (State == KaijuState.GrabHold && t >= nextStruggle)
+                {
+                    nextStruggle = t + Random.Range(0.22f, 0.35f);
+                    robot.Struggle(hand.position);
+                }
+                yield return null;
+            }
+
+            // Release: knockback flight toward the building (shove away from the body first so it starts outside it).
+            heldRobot = null;
+            rig.beamRear = 0f;
+            rig.HitFrom(-throwDir, 1.2f); // follow-through toward the throw
+            var v = throwDir * grabThrowSpeed + Vector3.up * grabThrowLift;
+            robot.ThrowFromGrab(SafeReleasePoint(robot, throwDir), v, grabThrowStun, grabThrowDamping, grabImpactSelfDamageMax, grabImpactBuildingScale, grabReprotect);
+            NotifyRobotKnockback();
+            CombatFX.Play(CombatFX.Sfx.Heavy, hand.position, 1f, 0.7f);
+            CowMeat.Player.ThirdPersonCamera.Shake(2f, 0.35f);
+            yield return Recover(0.7f, 1.0f);
+        }
+
+        /// <summary>Held robot: xz at the hand but outside the kaiju's body radius, feet lifted off the street.</summary>
+        private void HoldRobotAt(CowMeat.Player.PlayerRobotController robot, Transform hand, float lift)
+        {
+            var rc = robot.GetComponent<CharacterController>();
+            var center = transform.position;
+            var off = Flat(hand.position - center);
+            float minR = cc.radius + rc.radius + 3f;
+            if (off.magnitude < minR) off = (off.sqrMagnitude > 1e-3f ? off.normalized : transform.forward) * minR;
+            var p = center + off;
+            float ground = GroundPoint(p).y;
+            p.y = ground + grabLiftHeight * lift; // feet lifted off the street (the hand grips the upper body)
+            var face = Flat(center - p);
+            PlaceHeld(robot, p, face.sqrMagnitude > 1e-3f ? Quaternion.LookRotation(face) : robot.transform.rotation);
+        }
+
+        private const int GrabSolidMask = CombatLayers.WorldMask & ~(1 << CombatLayers.Ground);
+
+        /// <summary>Robot capsule (slightly slimmed) at feet position p overlaps a building / prop.</summary>
+        private static bool HeldOverlaps(CharacterController rc, Vector3 p)
+        {
+            var c = p + rc.center;
+            float r = rc.radius * 0.9f;
+            float half = Mathf.Max(0f, rc.height * 0.5f - r);
+            return Physics.CheckCapsule(c + Vector3.down * half, c + Vector3.up * half, r, GrabSolidMask, QueryTriggerInteraction.Ignore);
+        }
+
+        /// <summary>
+        /// Moves the held robot toward p but never into a building: the furthest clear point between the last clear
+        /// position and p (4 steps) is used; a fully blocked move keeps it where it was and counts toward the release.
+        /// </summary>
+        private void PlaceHeld(CowMeat.Player.PlayerRobotController robot, Vector3 p, Quaternion rot)
+        {
+            var rc = robot.GetComponent<CharacterController>();
+            if (!HeldOverlaps(rc, p)) { heldValid = p; heldBlockedTime = 0f; robot.HoldAt(p, rot); return; }
+            heldBlockedTime += Time.deltaTime;
+            for (int i = 3; i >= 1; i--)
+            {
+                var q = Vector3.Lerp(heldValid, p, i / 4f);
+                if (!HeldOverlaps(rc, q)) { heldValid = q; break; }
+            }
+            robot.HoldAt(heldValid, rot);
+        }
+
+        /// <summary>Samples the throw swing arc (8 points) for building overlaps.</summary>
+        private bool ArcClear(CowMeat.Player.PlayerRobotController robot, Vector3 from, float radius, float y, float angle)
+        {
+            var rc = robot.GetComponent<CharacterController>();
+            for (int i = 1; i <= 8; i++)
+            {
+                var dir = Quaternion.Euler(0f, angle * i / 8f, 0f) * from;
+                var p = transform.position + dir * radius;
+                p.y = y;
+                if (HeldOverlaps(rc, p)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Throw direction: a building 45-110 m away, preferably to the side (sideways throw); else a clear side.</summary>
+        private Vector3 FindThrowDir()
+        {
+            const int BuildingMask = CombatLayers.WorldMask & ~(1 << CombatLayers.Ground);
+            var origin = transform.position + Vector3.up * 25f;
+            Vector3 best = Vector3.zero, fallback = transform.right;
+            float bestScore = -1f;
+            for (int i = 0; i < 24; i++)
+            {
+                var dir = Quaternion.Euler(0f, i * 15f, 0f) * Vector3.forward;
+                float side = 1f - Mathf.Abs(Vector3.Dot(dir, transform.forward)); // 1 = sideways
+                if (!Physics.SphereCast(origin, 6f, dir, out var hit, grabThrowMaxDist, BuildingMask, QueryTriggerInteraction.Ignore))
+                {
+                    if (side > 0.9f) fallback = dir;
+                    continue;
+                }
+                if (hit.distance < grabThrowMinDist) continue;
+                bool building = hit.collider.GetComponentInParent<CowMeat.City.IDamageable>() is CowMeat.City.IDamageable d && !(d is Health);
+                if (!building) continue;
+                float score = side * 2f + 1f - Mathf.Abs(hit.distance - 75f) / 60f;
+                if (score > bestScore) { bestScore = score; best = dir; }
+            }
+            return bestScore >= 0f ? best : Flat(fallback).normalized;
+        }
+
+        /// <summary>Release point: the held position, or pulled in toward the kaiju (same side) if it overlaps a building.</summary>
+        private Vector3 SafeReleasePoint(CowMeat.Player.PlayerRobotController robot, Vector3 dir)
+        {
+            var rc = robot.GetComponent<CharacterController>();
+            const int Solid = CombatLayers.WorldMask & ~(1 << CombatLayers.Ground);
+            float minR = cc.radius + rc.radius + 3f;
+            var p = robot.transform.position;
+            for (int i = 0; i < 6; i++)
+            {
+                var c = p + rc.center;
+                float half = Mathf.Max(0f, rc.height * 0.5f - rc.radius);
+                if (!Physics.CheckCapsule(c + Vector3.down * half, c + Vector3.up * half, rc.radius, Solid, QueryTriggerInteraction.Ignore)) return p;
+                var alt = transform.position + dir * minR; // closest spot on the throw side, just outside the body
+                p = Vector3.Lerp(p, new Vector3(alt.x, p.y, alt.z), (i + 1) / 6f);
+            }
+            return p;
+        }
+
+        private void DropHeldRobot()
+        {
+            if (!heldRobot) return;
+            var r = heldRobot;
+            heldRobot = null;
+            // Dropped at the last clear spot (never inside a building); it falls normally from there.
+            var at = HeldOverlaps(r.GetComponent<CharacterController>(), r.transform.position) ? heldValid : r.transform.position;
+            if (r.IsGrabbed) r.ThrowFromGrab(at, Vector3.zero, 0.3f, 1f, 0f, 1f, grabReprotect);
+        }
+
+        /// <summary>
+        /// Roar: rears back with the jaw opening (~0.8 s telegraph), then a roar blast: robots within roarRange (also in
+        /// the air) take damage and are pushed away through the knockback system; further away = no effect. Only light
+        /// damage to facades / props around (no collapse).
+        /// </summary>
+        private IEnumerator RoarRoutine()
+        {
+            State = KaijuState.RoarWindup;
+            nextRoarTime = Time.time + (Health.Ratio <= 0.5f ? roarCooldownEnraged : roarCooldown);
+            closeTime = 0f;
+            recentDamage = 0f;
+            CombatFX.Play(CombatFX.Sfx.Charge, Mouth.position, 0.9f, 0.45f);
+            float t = 0f;
+            while (t < roarWindup)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / roarWindup);
+                rig.beamRear = Mathf.SmoothStep(0f, 1f, u);
+                rig.jawOpen = 0.5f * u;
+                rig.spineGlow = u;
+                rig.redFlash = 0.4f * (0.5f + 0.5f * Mathf.Sin(t * 22f));
+                if (HasTarget()) TurnToward(Flat(Target.transform.position - transform.position), turnSpeed, Time.deltaTime);
+                yield return null;
+            }
+
+            State = KaijuState.Roar;
+            rig.redFlash = 0f;
+            rig.beamRear = -0.25f;
+            rig.jawOpen = 1f;
+            var c = GroundPoint(transform.position);
+            CombatFX.Play(CombatFX.Sfx.Heavy, Mouth.position, 1f, 0.45f);
+            CombatFX.Play(CombatFX.Sfx.Crash, Mouth.position, 0.8f, 0.6f);
+            KaijuShockwave.ShakeAt(Mouth.position, 2f, 0.6f);
+            var visual = new KaijuShockwave.Settings
+            {
+                startRadius = 10f, maxRadius = roarRange * 1.15f, speed = 120f, width = 0f, hitHeight = 0f,
+                color = new Color(0.55f, 0.6f, 1f, 0.8f), lineWidth = 3f, dust = false,
+            };
+            visual.lineHeight = Mouth.position.y - c.y;
+            KaijuShockwave.Spawn(this, c, visual);
+            visual.lineHeight = 2f;
+            visual.dust = true;
+            visual.speed = 90f;
+            visual.color = new Color(0.85f, 0.8f, 0.7f, 0.7f);
+            KaijuShockwave.Spawn(this, c, visual);
+
+            // Robot: inside the range -> damage + push (falloff with distance); outside -> nothing.
+            if (HasTarget() && !Target.Invulnerable)
+            {
+                var p = Target.transform.position;
+                var flat = Flat(p - transform.position);
+                float d = flat.magnitude;
+                if (d <= roarRange && Mathf.Abs(p.y - c.y) < 80f)
+                {
+                    float k = Mathf.Lerp(1f, 0.5f, d / roarRange);
+                    Target.ApplyDamage(roarDamage * k, p + Vector3.up * 25f);
+                    var robot = Robot;
+                    if (robot)
+                    {
+                        var dir = d > 1f ? flat / d : transform.forward;
+                        robot.ApplyKnockback(dir * roarKnockback * k + Vector3.up * roarLift, 0.6f);
+                        NotifyRobotKnockback();
+                    }
+                }
+            }
+            // Facades / props: light blasts on two rings around the kaiju.
+            cityHits.Clear();
+            foreach (float r in new[] { 28f, 42f })
+                for (int i = 0; i < 12; i++)
+                {
+                    float a = i * Mathf.PI * 2f / 12f;
+                    DestructionUtility.Explode(c + new Vector3(Mathf.Cos(a) * r, 10f, Mathf.Sin(a) * r), 6f, roarBuildingDamage, 4f, CombatLayers.WorldMask, cityHits);
+                }
+
+            t = 0f;
+            while (t < roarHold)
+            {
+                t += Time.deltaTime;
+                rig.spineGlow = 0.8f + 0.2f * Mathf.Sin(t * 40f);
+                rig.jawOpen = 1f;
+                yield return null;
+            }
+            rig.jawOpen = 0f;
+            rig.beamRear = 0f;
+            rig.spineGlow = 0f;
+            yield return Recover(0.6f, 1.0f);
+        }
+
+        /// <summary>Street level under a point (rubble / buildings ignored).</summary>
+        private static Vector3 GroundPoint(Vector3 p)
+        {
+            return Physics.Raycast(new Vector3(p.x, p.y + 60f, p.z), Vector3.down, out var hit, 200f, 1 << CombatLayers.Ground, QueryTriggerInteraction.Ignore)
+                ? hit.point
+                : new Vector3(p.x, 0f, p.z);
+        }
+
+        private static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t)
+            {
+                var r = FindDeep(c, name);
+                if (r) return r;
+            }
+            return null;
         }
 
         // ------------------------------------------------------------------ utils

@@ -20,13 +20,13 @@ namespace CowMeat.Combat.EditorTools
     public static class CharacterAssetBuilder
     {
         private const string MechPrefab = "Assets/MediumMechStriker/Prefabs/MediumMechStriker/Blue/MediumMechStrikerBlue.prefab";
-        private const string MechFbx = "Assets/MediumMechStriker/FBX/MediumMechStriker/MediumMechStriker.fbx";
+        internal const string MechFbx = "Assets/MediumMechStriker/FBX/MediumMechStriker/MediumMechStriker.fbx";
         private const string LizardPrefab = "Assets/Hatogame_new/Lizard/Perfabs/Lizard_A.prefab";
         private const string LizardAnim = "Assets/Hatogame_new/Lizard/Animation/Lizard@";
 
-        private const string AnimRoot = "Assets/_Project/Animation";
+        internal const string AnimRoot = "Assets/_Project/Animation";
         private const string PrefabRoot = "Assets/_Project/Prefabs/Characters";
-        private const string RobotControllerPath = AnimRoot + "/Robot/RobotMech.controller";
+        internal const string RobotControllerPath = AnimRoot + "/Robot/RobotMech.controller";
         private const string KaijuControllerPath = AnimRoot + "/Kaiju/KaijuLizard.controller";
         public const string RobotPrefabPath = PrefabRoot + "/PlayerRobot_MechStriker.prefab";
         public const string KaijuPrefabPath = PrefabRoot + "/Kaiju_Lizard.prefab";
@@ -57,7 +57,7 @@ namespace CowMeat.Combat.EditorTools
 
         // ================================================================== clips
 
-        private static AnimationClip CopyClip(string fbx, string name, string folder, bool loop)
+        internal static AnimationClip CopyClip(string fbx, string name, string folder, bool loop)
         {
             AnimationClip src = null;
             foreach (var o in AssetDatabase.LoadAllAssetsAtPath(fbx))
@@ -183,6 +183,7 @@ namespace CowMeat.Combat.EditorTools
             toPose.hasExitTime = true;
             toPose.exitTime = 1f;
             toPose.duration = 0.05f;
+            RobotAirAnimatorSetup.AddAirStates(ac); // jump / fall / hover / land (Space)
             EditorUtility.SetDirty(ac);
             return ac;
         }

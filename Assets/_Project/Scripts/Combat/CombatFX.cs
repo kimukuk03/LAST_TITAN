@@ -11,7 +11,8 @@ namespace CowMeat.Combat
     /// </summary>
     public class CombatFX : MonoBehaviour
     {
-        public enum Sfx { Punch, Heavy, Shot, Crash, Crumble, Charge, BeamLoop }
+        public enum Sfx { Punch, Heavy, Shot, Crash, Crumble, Charge, BeamLoop,
+                          Roar, Boom, Thump, Thruster, Parry, Alarm, Missile, Step, Swing, UI }
 
         private static CombatFX instance;
 
@@ -36,7 +37,8 @@ namespace CowMeat.Combat
         private int nextVoice;
         private AudioClip[] clips;
         private bool hitStopping;
-        private readonly float[] lastPlay = new float[7];
+        private readonly float[] lastPlay = new float[32];
+        private AudioSource uiVoice; // 2D, keeps playing while the listener is paused (menus)
 
         private void Awake()
         {
@@ -70,6 +72,11 @@ namespace CowMeat.Combat
                 voices[i] = a;
             }
             clips = SfxSynth.CreateAll();
+            uiVoice = new GameObject("VoiceUI").AddComponent<AudioSource>();
+            uiVoice.transform.SetParent(transform, false);
+            uiVoice.playOnAwake = false;
+            uiVoice.spatialBlend = 0f;
+            uiVoice.ignoreListenerPause = true;
         }
 
         private void OnDestroy()
@@ -129,6 +136,17 @@ namespace CowMeat.Combat
 
         /// <summary>Plays a one-shot sound (rate-limited per sound so mass destruction does not stack hundreds).</summary>
         public static void Play(Sfx s, Vector3 point, float volume = 1f, float pitch = 1f) => Instance.PlayInternal(s, point, volume, pitch);
+
+        /// <summary>Non-positional cue (menus, countdown, attack warning, HUD alerts); also plays while paused.</summary>
+        public static void PlayUI(Sfx s, float volume = 1f, float pitch = 1f)
+        {
+            var fx = Instance;
+            int id = (int)s;
+            if (Time.unscaledTime - fx.lastPlay[id] < 0.05f) return;
+            fx.lastPlay[id] = Time.unscaledTime;
+            fx.uiVoice.pitch = pitch;
+            fx.uiVoice.PlayOneShot(fx.clips[id], Mathf.Clamp01(volume) * fx.masterVolume);
+        }
 
         /// <summary>Starts a looping sound on a dedicated source (e.g. the beam). Returns the source to stop later.</summary>
         public static AudioSource StartLoop(Sfx s, Transform follow, float volume)
@@ -217,7 +235,8 @@ namespace CowMeat.Combat
         private void PlayInternal(Sfx s, Vector3 p, float volume, float pitch)
         {
             int id = (int)s;
-            float minGap = s == Sfx.Crash || s == Sfx.Crumble ? 0.12f : s == Sfx.Shot ? 0.05f : 0.03f;
+            float minGap = s == Sfx.Crash || s == Sfx.Crumble || s == Sfx.Boom || s == Sfx.Thump ? 0.12f
+                         : s == Sfx.Shot || s == Sfx.Step ? 0.05f : s == Sfx.Roar ? 0.4f : 0.03f;
             if (Time.unscaledTime - lastPlay[id] < minGap) return;
             lastPlay[id] = Time.unscaledTime;
             var a = voices[nextVoice];
@@ -305,6 +324,30 @@ namespace CowMeat.Combat
                     (0.5f * Mathf.Sin(2f * Mathf.PI * (120f * t + 220f * t * t)) * (0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 18f * t)) + 0.15f * n), rng, 0.3f),
                 // Loopable: whole number of cycles of every partial in 1 s.
                 Make("sfx_beam", 1f, (t, n) => 0.45f * Saw(t * 85f) + 0.3f * Mathf.Sin(2f * Mathf.PI * 170f * t) + 0.18f * Mathf.Sin(2f * Mathf.PI * 43f * t) + 0.2f * n, rng, 0.25f),
+                // Kaiju roar: growling saw with vibrato + breathy noise, slow swell.
+                Make("sfx_roar", 1.9f, (t, n) => Env(t, 0.18f, 0.9f) * Fade(t, 1.9f) *
+                    (0.55f * Saw(78f * t + 0.6f * (1f - Mathf.Cos(2f * Mathf.PI * 6f * t))) * (0.7f + 0.3f * Mathf.Sin(2f * Mathf.PI * 11f * t))
+                     + 0.25f * Saw(117f * t) + 0.6f * n * (0.6f + 0.4f * Mathf.Sin(2f * Mathf.PI * 9f * t))), rng, 0.2f),
+                // Explosion: sub drop + long dark noise tail.
+                Make("sfx_boom", 2.4f, (t, n) => Env(t, 0.004f, 0.75f) * (0.85f * Sweep(t, 75f, 24f, 0.8f) + 0.8f * n), rng, 0.06f),
+                // Heavy rubble / landing thud.
+                Make("sfx_thump", 0.7f, (t, n) => Env(t, 0.003f, 0.2f) * (1.0f * Sweep(t, 62f, 28f, 0.3f) + 0.45f * n), rng, 0.1f),
+                // Booster ignition: hiss + low roar.
+                Make("sfx_thruster", 0.9f, (t, n) => Env(t, 0.015f, 0.35f) * (0.9f * n + 0.25f * Saw(t * 55f)), rng, 0.4f),
+                // Parry: bright metallic ring.
+                Make("sfx_parry", 1.0f, (t, n) => Env(t, 0.001f, 0.3f) * (0.55f * Mathf.Sin(2f * Mathf.PI * 1250f * t) + 0.35f * Mathf.Sin(2f * Mathf.PI * 1870f * t)
+                    + 0.25f * Mathf.Sin(2f * Mathf.PI * 2630f * t) + 0.6f * n * Env(t, 0.001f, 0.02f)), rng, 0.8f),
+                // Warning: two-tone alarm beep.
+                Make("sfx_alarm", 0.42f, (t, n) => (t < 0.17f ? 1f : t > 0.21f && t < 0.38f ? 1f : 0f) * Fade(t, 0.42f) *
+                    0.5f * Mathf.Sign(Mathf.Sin(2f * Mathf.PI * (t < 0.2f ? 880f : 660f) * t)), rng),
+                // Missile launch: rising whoosh.
+                Make("sfx_missile", 0.9f, (t, n) => Env(t, 0.01f, 0.4f) * (0.75f * n + 0.3f * Sweep(t, 300f, 900f, 0.5f)), rng, 0.5f),
+                // Footstep (giant robot): short low thud.
+                Make("sfx_step", 0.4f, (t, n) => Env(t, 0.002f, 0.09f) * (1.0f * Sweep(t, 95f, 40f, 0.15f) + 0.3f * n), rng, 0.15f),
+                // Claw / tail swing: band-limited whoosh.
+                Make("sfx_swing", 0.55f, (t, n) => Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.55f)) * n, rng, 0.3f),
+                // UI blip.
+                Make("sfx_ui", 0.12f, (t, n) => Env(t, 0.002f, 0.05f) * Mathf.Sin(2f * Mathf.PI * 1500f * t), rng),
             };
         }
 

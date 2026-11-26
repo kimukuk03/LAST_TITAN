@@ -21,6 +21,7 @@ namespace CowMeat.Combat
         }
 
         public bool Valid => bone;
+        public Transform Bone => bone;
 
         /// <summary>Rotates the bone by a WORLD-space delta (axis-agnostic: works with any bone orientation).</summary>
         public void Apply(Quaternion worldDelta)

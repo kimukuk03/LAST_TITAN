@@ -753,6 +753,118 @@ namespace CowMeat.City.EditorTools
         // ================================================================== utils
 
         /// <summary>Section-based buildings of the active scene (piece-based DestructibleStructures excluded), sorted by ID.</summary>
+        /// <summary>
+        /// Visual-only skyline around the map (CityRoot/Backdrop boxes): each box gets an Urban Skyscrapers model fitted to
+        /// it (height exact, footprint stretch limited to x0.8-1.25 of the uniform scale, so nothing looks squashed;
+        /// models only rotated by their up-axis fix and 0/90 deg), double-sided project material copies (no see-through
+        /// faces), no colliders, static-batched. The boxes are kept but hidden. Original assets untouched.
+        /// </summary>
+        [MenuItem("Tools/City/Urban/4 Apply Urban Models To Backdrop", priority = 63)]
+        public static int ApplyUrbanToBackdrop()
+        {
+            if (!CheckScene()) return 0;
+            var root = GameObject.Find("CityRoot/Backdrop");
+            if (!root) return 0;
+            var old = root.transform.Find("__UrbanBackdrop");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var boxes = new List<Transform>();
+            foreach (Transform t in root.transform) boxes.Add(t);
+            var holder = new GameObject("__UrbanBackdrop").transform;
+            holder.SetParent(root.transform, false);
+
+            var candidates = LoadCandidates();
+            var use = new Dictionary<string, int>();
+            var ds = Shader.Find("CowMeat/UrbanDoubleSided");
+            string dsDir = MaterialFolder + "/DoubleSided";
+            EnsureFolder(dsDir);
+            var matMap = new Dictionary<Material, Material>();
+            int placed = 0;
+            foreach (var t in boxes)
+            {
+                var r = t.GetComponent<Renderer>();
+                if (!r) continue;
+                t.gameObject.SetActive(true);
+                var bb = r.bounds;
+                float W = bb.size.x, H = bb.size.y, D = bb.size.z;
+                Candidate best = null;
+                float bestCost = float.MaxValue;
+                foreach (var c in candidates)
+                {
+                    float s = H / c.h;
+                    float cost = Mathf.Abs(Mathf.Log(W / (c.w * s))) + Mathf.Abs(Mathf.Log(D / (c.d * s))) + 0.08f * Get(use, c.Key);
+                    if (cost < bestCost) { bestCost = cost; best = c; }
+                }
+                if (best == null) continue;
+                use[best.Key] = Get(use, best.Key) + 1;
+
+                var wrap = new GameObject("BackdropUrban_" + t.name).transform;
+                wrap.SetParent(holder, false);
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(best.prefab, wrap);
+                PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.Euler(best.rotation) * best.prefab.transform.localRotation;
+                inst.transform.localScale = best.prefab.transform.localScale;
+                foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                // Fit: exact height, footprint stretch limited around the uniform scale (no squashed / stretched look).
+                var vb = WorldBounds(inst);
+                float sy = H / Mathf.Max(0.1f, vb.size.y);
+                float sx = Mathf.Clamp(W / Mathf.Max(0.1f, vb.size.x), sy * 0.8f, sy * 1.25f);
+                float sz = Mathf.Clamp(D / Mathf.Max(0.1f, vb.size.z), sy * 0.8f, sy * 1.25f);
+                wrap.localScale = new Vector3(sx, sy, sz);
+                vb = WorldBounds(inst);
+                wrap.position += new Vector3(bb.center.x - vb.center.x, bb.min.y - vb.min.y, bb.center.z - vb.center.z);
+                foreach (var mr in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mats = mr.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++)
+                    {
+                        var src = mats[i];
+                        if (!src || !ds) continue;
+                        if (!matMap.TryGetValue(src, out var copy))
+                        {
+                            string path = dsDir + "/" + src.name.Replace(".", "_") + "_DS.mat";
+                            copy = AssetDatabase.LoadAssetAtPath<Material>(path);
+                            if (!copy)
+                            {
+                                copy = new Material(ds) { name = src.name + "_DS" };
+                                copy.color = src.color;
+                                copy.mainTexture = src.mainTexture;
+                                if (src.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", src.GetFloat("_Glossiness"));
+                                if (src.HasProperty("_Metallic")) copy.SetFloat("_Metallic", src.GetFloat("_Metallic"));
+                                copy.enableInstancing = true;
+                                AssetDatabase.CreateAsset(copy, path);
+                            }
+                            matMap[src] = copy;
+                        }
+                        mats[i] = copy;
+                    }
+                    mr.sharedMaterials = mats;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                }
+                SetStaticRecursive(wrap.gameObject);
+                t.gameObject.SetActive(false); // the old box stays (hidden) for reference / revert
+                placed++;
+            }
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Debug.Log($"[UrbanCityTool] Backdrop: {placed} Urban models placed ({use.Count} distinct models)");
+            return placed;
+        }
+
+        private static Bounds WorldBounds(GameObject go)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>(true);
+            var b = rs.Length > 0 ? rs[0].bounds : new Bounds(go.transform.position, Vector3.zero);
+            foreach (var r in rs) b.Encapsulate(r.bounds);
+            return b;
+        }
+
+        private static void SetStaticRecursive(GameObject go)
+        {
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
+            foreach (Transform c in go.transform) SetStaticRecursive(c.gameObject);
+        }
+
         private static List<Building> SectionBuildings()
         {
             var list = new List<Building>();

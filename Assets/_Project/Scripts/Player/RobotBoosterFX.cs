@@ -5,8 +5,10 @@ namespace CowMeat.Player
 {
     /// <summary>
     /// Back thruster flames for the boost dash (imported mech only; added at runtime by PlayerRobotRig).
-    /// Two nozzles ride on the UpperTorso bone. Strong burst when the dash starts, sustained flame + smoke while
-    /// dashing, weaker while sliding out, then it fades. Up to 3 afterimage ghosts per dash (baked skinned meshes).
+    /// Two nozzles ride on the UpperTorso bone. Strong burst when a boost ignites (Shift dash or Space hover), sustained
+    /// flame + smoke while boosting, weaker while sliding out, then it fades. The hover bends the jets downward and
+    /// kicks up street dust below; a nearly empty gauge makes the flame sputter. Afterimage ghosts (baked skinned
+    /// meshes, pool of 3) trail a fast dash continuously.
     /// </summary>
     public class RobotBoosterFX : MonoBehaviour
     {
@@ -21,9 +23,10 @@ namespace CowMeat.Player
         private Transform[] nozzles;
         private ParticleSystem core, flame;
         private Light glow;
-        private float intensity, nextSmoke, nextGhost;
-        private bool wasDashing;
-        private int ghostsThisDash;
+        private float intensity, nextSmoke, nextGhost, nextGroundDust, downBlend;
+        private bool wasBoosting;
+        [Tooltip("Afterimages are spawned while dashing faster than this (m/s).")]
+        public float ghostMinSpeed = 50f;
 
         private SkinnedMeshRenderer[] skins;
         private const int GhostSets = 3;
@@ -102,38 +105,54 @@ namespace CowMeat.Player
             if (nozzles == null || !ctrl) return;
             if (ghosts == null && model) BuildGhosts();
             float dt = Time.deltaTime;
-            bool dashing = ctrl.IsDashing && !ctrl.IsDead;
-            float target = dashing ? 1f : ctrl.IsSliding ? 0.35f : 0f;
+            bool alive = !ctrl.IsDead;
+            bool dashing = (ctrl.IsDashing || ctrl.IsBoostPunching) && alive; // booster punch = full thrust
+            bool hovering = ctrl.IsHovering && alive;
+            bool boosting = dashing || hovering;
+            float target = dashing ? 1f : hovering ? 0.85f : ctrl.IsSliding ? 0.35f : 0f;
 
-            if (dashing && !wasDashing) // ignition burst
+            if (boosting && !wasBoosting) // ignition burst
             {
                 intensity = 1.4f;
+                downBlend = hovering && !dashing ? 0.8f : 0f;
                 Emit(24, 1.6f);
-                ghostsThisDash = 0;
                 nextGhost = 0f;
                 CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.Shot, transform.position + Vector3.up * 35f, 0.6f, 0.55f);
             }
-            wasDashing = dashing;
+            wasBoosting = boosting;
             intensity = Mathf.MoveTowards(intensity, target, dt * (target > intensity ? 8f : 3f));
+            // Hover pushes the jets down (lift); dash + hover splits between back and down.
+            downBlend = Mathf.MoveTowards(downBlend, hovering ? (dashing ? 0.45f : 0.9f) : 0f, dt * 4f);
+
+            float power = intensity;
+            if (boosting && ctrl.Boost01 < 0.2f) power *= Random.Range(0.35f, 1f); // low gauge: sputter
 
             if (intensity > 0.02f)
             {
-                Emit(Mathf.CeilToInt(3f * intensity), intensity);
+                Emit(Mathf.CeilToInt(3f * intensity), power);
                 if (Time.time >= nextSmoke)
                 {
                     nextSmoke = Time.time + 0.06f;
-                    foreach (var n in nozzles) DebrisManager.Instance.EmitDust(n.position + n.forward * 6f, 1.5f, 1);
+                    foreach (var n in nozzles) DebrisManager.Instance.EmitDust(n.position + JetDir(n) * 6f, 1.5f, 1);
                 }
                 glow.enabled = true;
-                glow.transform.position = (nozzles[0].position + nozzles[1].position) * 0.5f + nozzles[0].forward * 4f;
-                glow.intensity = 4f * intensity * Random.Range(0.85f, 1.15f);
+                glow.transform.position = (nozzles[0].position + nozzles[1].position) * 0.5f + JetDir(nozzles[0]) * 4f;
+                glow.intensity = 4f * power * Random.Range(0.85f, 1.15f);
             }
             else glow.enabled = false;
 
-            if (dashing && ghostsThisDash < GhostSets && Time.time >= nextGhost)
+            // Hover close above the street: the down-jets blow dust off the ground.
+            if (hovering && Time.time >= nextGroundDust)
+            {
+                nextGroundDust = Time.time + 0.12f;
+                if (Physics.Raycast(transform.position + Vector3.up, Vector3.down, out var hit, 40f,
+                                    CowMeat.Combat.CombatLayers.WorldMask, QueryTriggerInteraction.Ignore))
+                    DebrisManager.Instance.EmitDust(hit.point + Vector3.up * 2f, 10f * (1f - hit.distance / 45f) + 4f, 2);
+            }
+
+            if (dashing && ctrl.Speed >= ghostMinSpeed && Time.time >= nextGhost)
             {
                 SpawnGhost();
-                ghostsThisDash++;
                 nextGhost = Time.time + 0.09f;
             }
             UpdateGhosts(dt);
@@ -145,7 +164,7 @@ namespace CowMeat.Player
             {
                 for (int i = 0; i < perNozzle; i++)
                 {
-                    var dir = (n.forward + Random.insideUnitSphere * 0.12f).normalized;
+                    var dir = (JetDir(n) + Random.insideUnitSphere * 0.12f).normalized;
                     core.Emit(new ParticleSystem.EmitParams
                     {
                         position = n.position, velocity = dir * flameSpeed * Random.Range(0.8f, 1.2f) * power,
@@ -161,6 +180,9 @@ namespace CowMeat.Player
                 }
             }
         }
+
+        /// <summary>Exhaust direction of a nozzle: its back-down axis, bent toward world down while hovering.</summary>
+        private Vector3 JetDir(Transform n) => Vector3.Slerp(n.forward, Vector3.down, downBlend).normalized;
 
         private void SpawnGhost()
         {

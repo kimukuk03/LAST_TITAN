@@ -100,13 +100,15 @@ namespace CowMeat.Destruction
         }
 
         /// <summary>Damages one piece. Returns true if the piece was destroyed (detached or pulverized).</summary>
-        public bool DamagePiece(DestructiblePiece piece, float amount, Vector3 velocity, bool pulverize)
+        /// <param name="allowDust">False: the piece always breaks off as debris, however big the overkill (player hits:
+        /// a punched / shot wall visibly breaks apart instead of vanishing into dust).</param>
+        public bool DamagePiece(DestructiblePiece piece, float amount, Vector3 velocity, bool pulverize, bool allowDust = true)
         {
             if (!Application.isPlaying || !piece || !piece.IsIntact || piece.Structure != this || amount <= 0f) return false;
             float remaining = piece.TakeDamage(amount);
             if (remaining > 0f) return false;
 
-            bool dust = pulverize || -remaining >= piece.MaxHealth * (pulverizeOverkill - 1f);
+            bool dust = pulverize || (allowDust && -remaining >= piece.MaxHealth * (pulverizeOverkill - 1f));
             if (dust) Pulverize(piece);
             else Detach(piece, velocity);
             return true;

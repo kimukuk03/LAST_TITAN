@@ -93,7 +93,51 @@ namespace CowMeat.City
 
         // ------------------------------------------------------------------ damage
 
-        public void ApplyDamage(float amount, Vector3 worldPoint) => ApplyDamage(amount, FindSectionAt(worldPoint));
+        private Vector3 lastHitPoint;
+        private bool hasHitPoint;
+
+        /// <summary>
+        /// &gt; 0 while a localized attack (robot weapons, booster uppercut, missiles, kaiju beam) applies its damage: point
+        /// damage then goes to the hit-position panels of the section (BuildingBreach: cumulative holes) instead of the
+        /// whole section. Set with <see cref="Local"/> around the damage call.
+        /// </summary>
+        public static float LocalRadius;
+
+        /// <summary>&gt; 0: wall / roof panels within this radius of the hit break at once (punches: one-blow wall breaking).</summary>
+        public static float LocalBreakRadius;
+        /// <summary>Direction the broken pieces are thrown (attack direction); zero = out of the wall.</summary>
+        public static Vector3 LocalPush;
+
+        public struct LocalScope : IDisposable
+        {
+            private readonly float prevR, prevB;
+            private readonly Vector3 prevP;
+            public LocalScope(float r, float breakRadius, Vector3 push)
+            {
+                prevR = LocalRadius; prevB = LocalBreakRadius; prevP = LocalPush;
+                LocalRadius = r; LocalBreakRadius = breakRadius; LocalPush = push;
+            }
+            public void Dispose() { LocalRadius = prevR; LocalBreakRadius = prevB; LocalPush = prevP; }
+        }
+
+        /// <summary>using (Building.Local(3f)) { ...damage... }  - localized (hit-position) building damage.
+        /// <paramref name="breakRadius"/> &gt; 0: panels within it break in one blow (melee), the rest within radius are shaken.</summary>
+        public static LocalScope Local(float radius, float breakRadius = 0f, Vector3 push = default) => new LocalScope(radius, breakRadius, push);
+
+        public void ApplyDamage(float amount, Vector3 worldPoint)
+        {
+            var section = FindSectionAt(worldPoint);
+            if (Application.isPlaying && LocalRadius > 0f && section && !section.IsDestroyed && state != BuildingState.Collapsed && amount > 0f
+                && LocalHit(worldPoint, amount))
+                return;
+            lastHitPoint = worldPoint;
+            hasHitPoint = true;
+            ApplyDamage(amount, section);
+            hasHitPoint = false;
+            // Visible reaction where it was hit (jolt, chips, soot); destroyed sections play their collapse instead.
+            if (Application.isPlaying && section && !section.IsDestroyed && state != BuildingState.Collapsed && amount > 0f)
+                BuildingDamageFX.For(this).Hit(section, worldPoint, amount);
+        }
 
         public void ApplyDamage(float amount, BuildingSection section = null)
         {
@@ -127,6 +171,25 @@ namespace CowMeat.City
             if (state == BuildingState.Collapsed) Collapsed?.Invoke(this);
         }
 
+        /// <summary>
+        /// Localized hit: the intact sections nearest the point are tried in order until one has a wall / roof panel at
+        /// the point (overlapping section boxes: the first match by bounds is not always the wall that was hit).
+        /// False = no panel there (caller falls back to the plain section damage, nothing is lost).
+        /// </summary>
+        private bool LocalHit(Vector3 point, float amount)
+        {
+            var breach = BuildingBreach.For(this);
+            var order = new List<BuildingSection>();
+            foreach (var s in sections) if (s && !s.IsDestroyed && s.Collider.enabled) order.Add(s);
+            order.Sort((a, b) => a.Collider.bounds.SqrDistance(point).CompareTo(b.Collider.bounds.SqrDistance(point)));
+            foreach (var s in order)
+            {
+                if (s.Collider.bounds.SqrDistance(point) > 64f) break;
+                if (breach.Hit(s, point, amount, LocalRadius, LocalBreakRadius, LocalPush)) return true;
+            }
+            return false;
+        }
+
         private void DestroySectionAndSupported(BuildingSection destroyed, List<BuildingSection> result)
         {
             RemoveSection(destroyed);
@@ -149,7 +212,21 @@ namespace CowMeat.City
         {
             if (!removeDestroyedSections) return;
             s.Collider.enabled = false;
-            s.SetVisualActive(false);
+            if (Application.isPlaying)
+            {
+                var breach = GetComponent<BuildingBreach>();
+                if (breach) breach.OnSectionDestroyed(s);
+                // Loose debris / rubble lying on what just went away must fall (never float on a missing floor).
+                var wb = s.WorldBounds;
+                wb.Expand(new Vector3(2f, 4f, 2f));
+                if (CowMeat.Destruction.DebrisManager.Instance) CowMeat.Destruction.DebrisManager.Instance.ReleaseRestingOn(wb);
+                RubbleSystem.Instance.ReleaseResting(wb);
+                // Collider off at once (gameplay); the mesh sags and drops away from the hit, then hides (BuildingDamageFX).
+                var c = s.WorldBounds.center;
+                var lean = hasHitPoint ? c - lastHitPoint : c - transform.position;
+                BuildingDamageFX.For(this).Collapse(s, lean);
+            }
+            else s.SetVisualActive(false);
         }
 
         private bool AllSectionsDestroyed()
@@ -175,6 +252,10 @@ namespace CowMeat.City
         [ContextMenu("Reset Health")]
         public void ResetHealth()
         {
+            var fx = GetComponent<BuildingDamageFX>();
+            if (fx) fx.ResetAll();
+            var breach = GetComponent<BuildingBreach>();
+            if (breach) breach.ResetAll();
             currentHealth = maxHealth;
             state = BuildingState.Intact;
             foreach (var s in sections)

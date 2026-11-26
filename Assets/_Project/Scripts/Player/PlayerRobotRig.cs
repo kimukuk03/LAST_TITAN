@@ -36,10 +36,21 @@ namespace CowMeat.Player
         private static readonly int KickId = Animator.StringToHash("Kick");
         private static readonly int HitFrontId = Animator.StringToHash("HitFront");
         private static readonly int HitBackId = Animator.StringToHash("HitBack");
+        // Jump / hover states (added by RobotAirAnimatorSetup; skipped when the controller has not been upgraded).
+        private static readonly int GroundedId = Animator.StringToHash("Grounded");
+        private static readonly int HoverId = Animator.StringToHash("Hover");
+        private static readonly int JumpId = Animator.StringToHash("Jump");
+        private bool hasAirParams;
 
         private float punchLen = 1f, kickLen = 1f, attackUntil, aimPitch;
         private Vector3 lastPos;
         private AdditiveBone aimAdd;
+        // Gun-arm recoil kicks (layered on any clip).
+        private AdditiveBone armUpperL, armUpperR, armLowerL, armLowerR;
+        private float forcedHitUntil;
+        private float upT = -1f, upImpact = 0.3f;
+        private static readonly int HitFrontStateId = Animator.StringToHash("HitFront");
+        private static readonly int HitBackStateId = Animator.StringToHash("HitBack");
 
         [Header("Locomotion")]
         public float strideLength = 34f;     // meters per full step cycle
@@ -67,7 +78,9 @@ namespace CowMeat.Player
         private float phase, moveBlend, leanBlend;
         private float speed;
         private bool grounded = true, dashing;
-        private float recoil;
+        private bool airborne, hovering;
+        private float landDip;
+        private float recoil, armRecoilL, armRecoilR;
         private float flinch;
         private Vector3 flinchAxis = Vector3.right;
         private float flashTimer;
@@ -112,6 +125,15 @@ namespace CowMeat.Player
                     else if (c.name == kickClip) kickLen = c.length;
                 }
                 aimAdd = new AdditiveBone(aimBone);
+                armUpperL = new AdditiveBone(FindDeep(animator.transform, "UpperArm_L"));
+                armUpperR = new AdditiveBone(FindDeep(animator.transform, "UpperArm_R"));
+                armLowerL = new AdditiveBone(FindDeep(animator.transform, "LowerArm_L"));
+                armLowerR = new AdditiveBone(FindDeep(animator.transform, "LowerArm_R"));
+                hasAirParams = false;
+                foreach (var p in animator.parameters)
+                    if (p.nameHash == GroundedId) { hasAirParams = true; break; }
+                if (!hasAirParams)
+                    Debug.LogWarning("[PlayerRobotRig] Animator has no 'Grounded' parameter: run Tools/Combat/Add Robot Jump + Hover Animator States.");
                 lastPos = transform.position;
 
                 // Boost dash thrusters on the backpack (rides on the UpperTorso bone).
@@ -138,12 +160,33 @@ namespace CowMeat.Player
         {
             Flinch(fromWorldPoint);
             flinch = 1.6f;
-            if (!animator || collapsing) return;
+            PlayHitNow(fromWorldPoint);
+        }
+
+        /// <summary>
+        /// Kaiju melee contact: the hit pose starts in this very frame (no trigger / transition wait, whatever the robot
+        /// was doing) and the torso snaps away from the blow. Called before the damage is applied.
+        /// </summary>
+        public void MeleeHit(Vector3 fromWorldPoint)
+        {
+            Flinch(fromWorldPoint);
+            flinch = 1.9f;
+            PlayHitNow(fromWorldPoint);
+        }
+
+        private void PlayHitNow(Vector3 fromWorldPoint)
+        {
+            if (!animator || collapsing || !animator.isInitialized) return;
             var local = transform.InverseTransformDirection(fromWorldPoint - (transform.position + Vector3.up * 30f));
             animator.ResetTrigger(PunchRId);
             animator.ResetTrigger(PunchLId);
             animator.ResetTrigger(KickId);
-            animator.SetTrigger(local.z >= 0f ? HitFrontId : HitBackId);
+            animator.ResetTrigger(HitFrontId);
+            animator.ResetTrigger(HitBackId);
+            if (airborne) return; // the air clips stay; the procedural flinch shows the hit
+            // Very short blend, clip entered slightly past its first frame: the recoil reads at once.
+            animator.CrossFadeInFixedTime(local.z >= 0f ? HitFrontStateId : HitBackStateId, 0.03f, 0, 0.04f);
+            forcedHitUntil = Time.time + 0.35f;
             attackUntil = 0f;
         }
 
@@ -154,6 +197,33 @@ namespace CowMeat.Player
             speed = horizontalSpeed;
             grounded = isGrounded;
             dashing = isDashing;
+        }
+
+        /// <summary>Air state for the jump / fall / hover clips (airborne ignores tiny ledge drops).</summary>
+        public void SetAirState(bool isAirborne, bool isHovering)
+        {
+            airborne = isAirborne;
+            hovering = isHovering;
+        }
+
+        /// <summary>Jump takeoff (a8Jump). Grounded is cleared at once so the clip is not cut by a stale grounded flag.</summary>
+        public void Jump()
+        {
+            airborne = true;
+            if (!animator || collapsing || !hasAirParams || !animator.isInitialized) return;
+            animator.SetBool(GroundedId, false);
+            animator.ResetTrigger(HitFrontId);
+            animator.ResetTrigger(HitBackId);
+            animator.SetTrigger(JumpId);
+        }
+
+        /// <summary>Touchdown: the animator lands on Grounded; the procedural rig dips the body.</summary>
+        public void Land()
+        {
+            airborne = false;
+            hovering = false;
+            landDip = 1f;
+            if (animator && hasAirParams && animator.isInitialized) animator.SetBool(GroundedId, true);
         }
 
         /// <summary>Starts a punch. combo 0 = right jab, 1 = left jab, 2 = right heavy.</summary>
@@ -179,8 +249,28 @@ namespace CowMeat.Player
         }
 
         public void SetAim(Vector3 worldPoint) { hasAim = true; aimPoint = worldPoint; }
+
+        /// <summary>
+        /// Booster uppercut (Q): the punch clip plus a procedural right-arm swing - fist drops low and back during the
+        /// thrust, then whips forward and up through the hit frame (<paramref name="impactTime"/> s from now), held, back.
+        /// </summary>
+        public void Uppercut(float impactTime)
+        {
+            Punch(0, impactTime);
+            upT = 0f;
+            upImpact = Mathf.Max(0.05f, impactTime);
+        }
+
         public void ClearAim() => hasAim = false;
         public void Recoil() => recoil = 1f;
+
+        /// <summary>Quick light kick of one gun arm (side -1 left, +1 right), for the alternating minigun.</summary>
+        public void RecoilArm(int side, float amount)
+        {
+            if (side < 0) armRecoilL = Mathf.Max(armRecoilL, amount);
+            else armRecoilR = Mathf.Max(armRecoilR, amount);
+            recoil = Mathf.Max(recoil, amount * 0.25f); // a touch of torso
+        }
 
         public void Flash() => flashTimer = flashTime;
 
@@ -195,7 +285,7 @@ namespace CowMeat.Player
             // Hit reaction clip only when standing / walking slowly and not cutting a punch / dash (the attack logic keeps
             // running regardless). While moving faster the full-body clip would freeze the legs and slide: the torso
             // flinch layered in UpdateAnimator is used instead.
-            if (animator && !collapsing && !dashing && Time.time >= attackUntil && speed < 8f)
+            if (animator && !collapsing && !dashing && grounded && !airborne && Time.time >= attackUntil && speed < 8f && Time.time >= forcedHitUntil)
                 animator.SetTrigger(local.z >= 0f ? HitFrontId : HitBackId);
         }
 
@@ -227,7 +317,8 @@ namespace CowMeat.Player
                 return;
             }
 
-            float targetBlend = grounded ? Mathf.Clamp01(speed / 25f) : 0.2f;
+            float targetBlend = airborne ? 0.2f : Mathf.Clamp01(speed / 25f);
+            landDip = Mathf.MoveTowards(landDip, 0f, dt * 4f);
             moveBlend = Mathf.MoveTowards(moveBlend, dashing ? 0.3f : targetBlend, dt * 6f);
             leanBlend = Mathf.MoveTowards(leanBlend, dashing ? 1f : Mathf.Clamp01(speed / 60f) * 0.3f, dt * 8f);
             phase = Mathf.Repeat(phase + speed / strideLength * Mathf.PI * 2f * dt, Mathf.PI * 2f);
@@ -239,7 +330,7 @@ namespace CowMeat.Player
 
             if (visualRoot)
             {
-                visualRoot.localPosition = visualBasePos + Vector3.down * (Mathf.Abs(s) * bobHeight * moveBlend);
+                visualRoot.localPosition = visualBasePos + Vector3.down * (Mathf.Abs(s) * bobHeight * moveBlend + landDip * 2.5f);
                 visualRoot.localRotation = Quaternion.AngleAxis(flinch * 7f, flinchAxis);
             }
             if (leftLeg) leftLeg.localRotation = Quaternion.Euler(swing + leanBlend * 10f, 0f, 0f);
@@ -275,6 +366,11 @@ namespace CowMeat.Player
                               : Mathf.Clamp(flat / walkGroundSpeed * 1.25f, 0.6f, 1.3f);
             animator.SetFloat(LocoSpeedId, Mathf.Lerp(1f, loco, Mathf.Clamp01(flat / 3f)));
             animator.SetBool(DashId, dashing && !collapsing);
+            if (hasAirParams)
+            {
+                animator.SetBool(GroundedId, !airborne || collapsing);
+                animator.SetBool(HoverId, hovering && !dashing && !collapsing);
+            }
 
             if (collapsing)
             {
@@ -301,6 +397,34 @@ namespace CowMeat.Player
             flinch = Mathf.MoveTowards(flinch, 0f, dt * 5f);
             var flinchRot = Quaternion.AngleAxis(flinch * 7f, transform.TransformDirection(flinchAxis));
             if (aimAdd.Valid) aimAdd.Apply(flinchRot * Quaternion.AngleAxis(aimPitch - recoil * 4f, transform.right));
+            ApplyArmRecoil(dt);
+        }
+
+        /// <summary>Gun-arm kicks per round (fast decay: rapid, light jolts at 24 rounds/s): forearm tips up, upper arm back.</summary>
+        private void ApplyArmRecoil(float dt)
+        {
+            armRecoilL = Mathf.MoveTowards(armRecoilL, 0f, dt * 12f);
+            armRecoilR = Mathf.MoveTowards(armRecoilR, 0f, dt * 12f);
+            // Uppercut swing angles (deg about the robot's right axis: + = back / down, - = forward / up).
+            float upU = 0f, upL = 0f;
+            if (upT >= 0f)
+            {
+                upT += dt;
+                float t = upT;
+                if (collapsing) upT = -1f;
+                else if (t < upImpact) { float u = t / upImpact; upU = 35f * u; upL = 25f * u; }
+                else if (t < upImpact + 0.12f) { float u = (t - upImpact) / 0.12f; upU = Mathf.Lerp(35f, -105f, u); upL = Mathf.Lerp(25f, -60f, u); }
+                else if (t < upImpact + 0.34f) { upU = -105f; upL = -60f; }
+                else if (t < upImpact + 0.64f) { float u = (t - upImpact - 0.34f) / 0.3f; upU = Mathf.Lerp(-105f, 0f, u); upL = Mathf.Lerp(-60f, 0f, u); }
+                else upT = -1f;
+            }
+            if ((armRecoilL <= 0.01f && armRecoilR <= 0.01f && upT < 0f) || !armUpperL.Valid) return;
+            var r = transform.right;
+            // AdditiveBone is a struct holding its restore state: always applied by ref, never on a copy.
+            armUpperL.Apply(Quaternion.AngleAxis(-armRecoilL * 4f, r));
+            armLowerL.Apply(Quaternion.AngleAxis(-armRecoilL * 9f, r));
+            armUpperR.Apply(Quaternion.AngleAxis(-armRecoilR * 4f + upU, r));
+            armLowerR.Apply(Quaternion.AngleAxis(-armRecoilR * 9f + upL, r));
         }
 
         private float UpdatePunch(ref ArmPunch p, float dt)

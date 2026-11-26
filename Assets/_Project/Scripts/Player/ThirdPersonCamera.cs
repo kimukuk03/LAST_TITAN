@@ -46,6 +46,7 @@ namespace CowMeat.Player
         private Vector3 smoothedPivot;
         private bool initialized;
         private int relockFrame = -1;
+        private bool wasMissileAim;
 
         private float shakeAmplitude, shakeDuration, shakeTimer;
 
@@ -115,7 +116,21 @@ namespace CowMeat.Player
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Escape)) LockCursor(false);
+            // Menus (title / countdown / pause / result) own the cursor; Esc opens the pause menu (CombatGameManager).
+            bool missileAim = PlayerRobotController.MissileAiming;
+            if (CombatGameManager.CursorFree || missileAim)
+            {
+                // Menus own the cursor; missile aim frees it to pick a weak-point marker (camera holds still).
+                if (Cursor.lockState != CursorLockMode.None) LockCursor(false);
+                if (missileAim) wasMissileAim = true;
+            }
+            else if (wasMissileAim)
+            {
+                wasMissileAim = false;
+                LockCursor(true); // aim released: back to normal mouse look (no click needed)
+                relockFrame = Time.frameCount;
+            }
+            else if (Input.GetKeyDown(KeyCode.Escape)) LockCursor(false);
             else if (Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
             {
                 LockCursor(true);

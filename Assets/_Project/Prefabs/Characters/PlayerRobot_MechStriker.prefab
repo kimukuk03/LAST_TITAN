@@ -161,6 +161,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   rig: {fileID: 64882808112037790}
   muzzle: {fileID: 8434345322644894823}
+  muzzleLeft: {fileID: 0}
   cameraRig: {fileID: 0}
   moveSpeed: 30
   acceleration: 220
@@ -168,12 +169,37 @@ MonoBehaviour:
   turnSpeed: 900
   gravity: 60
   attackMoveFactor: 0.4
+  maxBoost: 100
+  dashBoostCost: 28
+  hoverBoostCost: 22
+  combinedHoverCostFactor: 0.35
+  boostRegenRate: 18
+  boostRegenDelay: 1
+  regenOnlyWhenGrounded: 1
+  boostMinToStart: 5
+  boostRestartAmount: 20
   dashSpeed: 110
-  dashDuration: 0.3
-  dashCooldown: 0.8
   dashRampTime: 0.08
   dashSlideTime: 0.35
-  dashSteer: 90
+  boostSteer: 240
+  dashInvulnTime: 0.2
+  dashInvulnCooldown: 1.2
+  airDashGravityFactor: 0.3
+  airDashMaxFallSpeed: 18
+  jumpSpeed: 45
+  coyoteTime: 0.12
+  jumpBufferTime: 0.12
+  fallGravityMultiplier: 1.25
+  airMoveSpeed: 32
+  airAcceleration: 90
+  hoverHoldDelay: 0.22
+  hoverRiseSpeed: 10
+  hoverVerticalAccel: 80
+  maxHoverHeight: 45
+  maxRiseSpeed: 50
+  maxFallSpeed: 120
+  landingMinAirTime: 0.3
+  hardLandingSpeed: 55
   knockbackDamping: 1.6
   knockbackGroundFriction: 45
   knockbackImpactMinSpeed: 15
@@ -190,14 +216,51 @@ MonoBehaviour:
   meleeReach: 20
   meleeRadius: 15
   meleeHeight: 36
+  jabSway: 0.6
+  finisherSway: 1.1
+  finisherPush: 14
+  punchBuildingRadius: 6
+  punchReachBonus: 0
+  punchHeightBonus: 0
+  punchSideOffset: 6
   lungeSpeed: 45
   inputBuffer: 0.25
-  shotDamage: 20
-  shotBuildingDamage: 6
-  fireRate: 6
+  shotDamage: 5
+  shotBuildingDamage: 4
+  fireRate: 24
+  shotShake: 0.1
   shotRange: 2000
-  projectileSpeed: 400
-  tracerColor: {r: 1, g: 0.8, b: 0.4, a: 1}
+  projectileSpeed: 280
+  tracerColor: {r: 1, g: 0.75, b: 0.25, a: 1}
+  boostPunchCost: 25
+  boostPunchDamage: 220
+  boostPunchCooldown: 5
+  boostPunchWindup: 0.15
+  boostPunchSpeed: 150
+  boostPunchDuration: 0.45
+  boostPunchRecovery: 0.3
+  boostPunchReach: 16
+  boostPunchHeight: 34
+  boostPunchRadius: 14
+  boostPunchStun: 0.6
+  boostPunchBuildingDamage: 500
+  boostPunchBuildingRadius: 8
+  boostPunchPush: 40
+  boostPunchAutoAimAngle: 35
+  boostPunchAutoAimRange: 150
+  guardMeleeReduction: 0.65
+  guardOtherReduction: 0.25
+  guardMoveFactor: 0.35
+  parryWindow: 0.25
+  parryReuse: 0.8
+  parryStun: 1
+  missileCount: 2
+  missileDamage: 100
+  missileBuildingDamage: 350
+  missileCooldown: 8
+  missileSpeed: 140
+  missileTurnRate: 90
+  missileLifetime: 5
 --- !u!1001 &4606992361075862038
 PrefabInstance:
   m_ObjectHideFlags: 0

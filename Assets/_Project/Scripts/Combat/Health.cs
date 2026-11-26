@@ -41,9 +41,17 @@ namespace CowMeat.Combat
             currentHealth = maxHealth;
         }
 
+        /// <summary>Optional owner hook that scales incoming damage (e.g. the robot's guard). Null = unchanged.</summary>
+        public Func<float, Vector3, float> DamageModifier;
+
         public void ApplyDamage(float amount, Vector3 worldPoint)
         {
             if (IsDead || Invulnerable || amount <= 0f) return;
+            if (DamageModifier != null)
+            {
+                amount = DamageModifier(amount, worldPoint);
+                if (amount <= 0f) return;
+            }
             currentHealth = Mathf.Max(0f, currentHealth - amount);
             Damaged?.Invoke(amount, worldPoint);
             if (IsDead) Died?.Invoke(this);

@@ -84,6 +84,30 @@ namespace CowMeat.Kaiju
         private float clawLen = 1f, tailLen = 1f, hitLen = 1f, animSpeed;
         private Vector3 lastPos;
         private AdditiveBone[] additive; // torso, neck, head, jaw, tail...
+        private Vector3 swayDir = Vector3.forward;
+        private float sway;
+
+        // ---- Weak points (KaijuWeakPoints): limp arms, limping leg, kneel. Applied after the Animator. ----
+        private class LimpArm
+        {
+            public bool on;
+            public float weight;
+            public AdditiveBone clavicle, upper, fore;
+            public Transform tUpper, tFore, tHand;
+            public float length;
+            public Vector3 tip, tipVel; // pendulum (hand) point, world
+            public bool tipInit;
+        }
+        private readonly LimpArm[] limp = { new LimpArm(), new LimpArm() }; // 0 = left, 1 = right
+        private AdditiveBone pelvisAdd;
+        private int limpLegSide; // -1 left, +1 right, 0 none
+        private float limpWeight, limpPhase;
+        [System.NonSerialized] public float kneel;  // 0..1 (down); KaijuController sets it
+        private float sKneel;
+        [Tooltip("How far the model sinks while kneeling (m).")]
+        public float kneelDepth = 9f;
+        /// <summary>Current model sink (m) from the kneel (smoothed); KaijuController lowers its body volumes by it.</summary>
+        public float KneelOffset => kneelDepth * sKneel;
 
         private void Awake()
         {
@@ -104,6 +128,20 @@ namespace CowMeat.Kaiju
                 additive[2] = new AdditiveBone(head);
                 additive[3] = new AdditiveBone(jaw);
                 for (int i = 4; i < n; i++) additive[i] = new AdditiveBone(tail[i - 4]);
+                for (int k = 0; k < 2; k++)
+                {
+                    string sd = k == 0 ? "L" : "R";
+                    var la = limp[k];
+                    la.tUpper = FindBone($"Bip01 {sd} UpperArm");
+                    la.tFore = FindBone($"Bip01 {sd} Forearm");
+                    la.tHand = FindBone($"Bip01 {sd} Hand");
+                    la.clavicle = new AdditiveBone(FindBone($"Bip01 {sd} Clavicle"));
+                    la.upper = new AdditiveBone(la.tUpper);
+                    la.fore = new AdditiveBone(la.tFore);
+                    if (la.tUpper && la.tFore && la.tHand)
+                        la.length = Vector3.Distance(la.tUpper.position, la.tFore.position) + Vector3.Distance(la.tFore.position, la.tHand.position);
+                }
+                pelvisAdd = new AdditiveBone(FindBone("Bip01 Pelvis"));
                 lastPos = transform.position;
             }
             bones = new[] { body, torso, neck, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR };
@@ -130,11 +168,43 @@ namespace CowMeat.Kaiju
                 if (m) m.EnableKeyword("_EMISSION");
         }
 
+        private Transform FindBone(string n)
+        {
+            var stack = new System.Collections.Generic.Stack<Transform>();
+            stack.Push(transform);
+            while (stack.Count > 0)
+            {
+                var t = stack.Pop();
+                if (t.name == n) return t;
+                foreach (Transform c in t) stack.Push(c);
+            }
+            return null;
+        }
+
+        /// <summary>Arm disabled: from now on it hangs limp (blends in ~0.3 s), whatever clip plays.</summary>
+        public void SetArmLimp(bool left) => limp[left ? 0 : 1].on = true;
+
+        /// <summary>Leg disabled: limping gait on that side (both legs: kneel is driven by KaijuController).</summary>
+        public void SetLegLimp(bool left, int disabledLegs) => limpLegSide = disabledLegs >= 2 ? 0 : (left ? -1 : 1);
+
         /// <summary>Brief white flash + backward flinch scaled by 0..1.</summary>
         public void Hit(float strength)
         {
             hitFlash = 1f;
             flinch = Mathf.Max(flinch, Mathf.Clamp01(strength));
+        }
+
+        /// <summary>
+        /// Directional sway: torso / neck / head lean away from the hit along <paramref name="worldDir"/> (the direction
+        /// the blow travels), strength ~0.5 (jab) .. 1.5 (booster punch). Decays by itself.
+        /// </summary>
+        public void HitFrom(Vector3 worldDir, float strength)
+        {
+            worldDir.y = 0f;
+            if (worldDir.sqrMagnitude < 1e-4f) return;
+            swayDir = worldDir.normalized;
+            sway = Mathf.Max(sway, Mathf.Clamp(strength, 0f, 1.6f));
+            hitFlash = 1f;
         }
 
         private static void Pose(Transform t, Quaternion restRot, float x, float y, float z)
@@ -238,6 +308,15 @@ namespace CowMeat.Kaiju
                     case KaijuState.TailWindup: // attack2 = full spin with tail sweep: stretched over windup + swing
                         Trigger(TailId, tailLen / Mathf.Max(0.1f, ctrl.tailWindup + ctrl.tailSwingTime));
                         break;
+                    case KaijuState.SlamWindup: // attack1's raise + down-strike / stomp lands at the slam
+                        Trigger(ClawId, clawLen * ctrl.slamImpactU / Mathf.Max(0.1f, ctrl.slamWindup));
+                        break;
+                    case KaijuState.GrabWindup: // attack1 reach: the hand arrives at the end of the windup
+                        Trigger(ClawId, clawLen * clawImpact / Mathf.Max(0.1f, ctrl.grabWindup));
+                        break;
+                    case KaijuState.ThrowWindup: // attack1's forward swing: release at the end of the windup
+                        Trigger(ClawId, clawLen * ctrl.throwReleaseU / Mathf.Max(0.1f, ctrl.throwWindup));
+                        break;
                     case KaijuState.Stagger:
                         Trigger(HitId, hitLen / Mathf.Max(0.1f, ctrl.staggerTime));
                         break;
@@ -282,17 +361,78 @@ namespace CowMeat.Kaiju
             sAimPitch = Mathf.Lerp(sAimPitch, wantPitch, ka);
             sAimWeight = Mathf.Lerp(sAimWeight, Mathf.Clamp01(aimWeight), ka);
             float yw = sAimYaw * sAimWeight, pw = sAimPitch * sAimWeight;
+            // Hit sway: tilt the upper body away from the blow (axis = up x blow direction), fast decay.
+            sway = Mathf.MoveTowards(sway, 0f, dt * 2.5f);
+            var swayAxis = Vector3.Cross(Vector3.up, swayDir);
+            var swayRot = Quaternion.AngleAxis(sway * 9f, swayAxis);
             var rightNeck = Quaternion.AngleAxis(yw * 0.6f, up) * right;  // pitch axis follows the yaw already applied below
             var rightHead = Quaternion.AngleAxis(yw, up) * right;
 
             // Beam: torso/neck/head rear back, jaw opens. Flinch leans the torso back.
-            additive[0].Apply(Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f, right));
-            additive[1].Apply(Quaternion.AngleAxis(yw * 0.35f, up) * Quaternion.AngleAxis(-sRear * 18f + pw * 0.4f, rightNeck));
-            additive[2].Apply(Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f, rightHead));
+            additive[0].Apply(swayRot * Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f, right));
+            additive[1].Apply(Quaternion.AngleAxis(sway * 7f, swayAxis) * Quaternion.AngleAxis(yw * 0.35f, up) * Quaternion.AngleAxis(-sRear * 18f + pw * 0.4f, rightNeck));
+            additive[2].Apply(Quaternion.AngleAxis(sway * 5f, swayAxis) * Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f, rightHead));
             additive[3].Apply(Quaternion.AngleAxis(sJaw * 28f, right));
             // Tail: coil to the side during the tail windup, raised during the swing (attack2 does the sweep itself).
             for (int i = 4; i < additive.Length; i++)
                 additive[i].Apply(Quaternion.AngleAxis(sCoil * 14f, up) * Quaternion.AngleAxis(sLift * 6f, right));
+
+            ApplyWeakPointPoses(dt);
+        }
+
+        /// <summary>
+        /// Limp arms (pendulum-driven, angle-limited, after the Animator so no clip can lift them), limping pelvis roll,
+        /// and the kneel (model sinks; KaijuLungeSync only owns the model's x / z, so y is free here).
+        /// </summary>
+        private void ApplyWeakPointPoses(float dt)
+        {
+            var fwd = transform.forward;
+            var right = transform.right;
+            for (int k = 0; k < 2; k++)
+            {
+                var la = limp[k];
+                la.weight = Mathf.MoveTowards(la.weight, la.on && !dead ? 1f : 0f, dt * 3.5f);
+                if (la.weight <= 0.001f || !la.upper.Valid || !la.tFore || !la.tHand) continue;
+                float side = k == 0 ? -1f : 1f;
+
+                // Hanging direction: down, a little out from the body and forward (never into the torso).
+                var hang = (Vector3.down + right * side * 0.28f + fwd * 0.12f).normalized;
+                var shoulder = la.tUpper.position;
+                var rest = shoulder + hang * la.length;
+                if (!la.tipInit) { la.tip = la.tHand.position; la.tipVel = Vector3.zero; la.tipInit = true; }
+                // Damped spring: the hand lags behind body motion / turns -> weak swing.
+                la.tipVel += (rest - la.tip) * (28f * dt) - la.tipVel * (4.5f * dt);
+                la.tip += la.tipVel * dt;
+                var dir = (la.tip - shoulder).normalized;
+                // Angle limit around the hanging direction (no swinging through the body or up into a pose).
+                float ang = Vector3.Angle(hang, dir);
+                if (ang > 28f) dir = Vector3.Slerp(hang, dir, 28f / ang).normalized;
+                la.tip = shoulder + dir * la.length;
+
+                float w = la.weight;
+                // Shoulder drops, upper arm hangs along dir, forearm hangs a bit straighter (slight elbow bend).
+                la.clavicle.Apply(Quaternion.AngleAxis(-side * 14f * w, fwd));
+                var upperAxis = (la.tFore.position - la.tUpper.position).normalized;
+                la.upper.Apply(Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(upperAxis, dir), w));
+                var foreAxis = (la.tHand.position - la.tFore.position).normalized;
+                var foreDir = Vector3.Slerp(dir, Vector3.down, 0.35f).normalized;
+                la.fore.Apply(Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(foreAxis, foreDir), w));
+            }
+
+            // Limp: the pelvis dips / rolls toward the bad leg in step with the walk.
+            limpWeight = Mathf.MoveTowards(limpWeight, limpLegSide != 0 && !dead ? 1f : 0f, dt * 2f);
+            if (limpWeight > 0.001f && pelvisAdd.Valid)
+            {
+                float moving = Mathf.Clamp01(animSpeed / Mathf.Max(1f, walkBlendSpeed));
+                limpPhase += dt * Mathf.PI * 2f * Mathf.Lerp(0.3f, 0.9f, moving);
+                float roll = -limpLegSide * (5f + 7f * Mathf.Max(0f, Mathf.Sin(limpPhase))) * limpWeight;
+                pelvisAdd.Apply(Quaternion.AngleAxis(roll, fwd));
+            }
+
+            sKneel = Mathf.MoveTowards(sKneel, dead ? 0f : kneel, dt * 1.5f);
+            var m = animator.transform;
+            var lp = m.localPosition;
+            m.localPosition = new Vector3(lp.x, -kneelDepth * sKneel, lp.z);
         }
 
         private void Trigger(int id, float speed)

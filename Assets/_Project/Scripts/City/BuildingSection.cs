@@ -73,6 +73,22 @@ namespace CowMeat.City
             foreach (var p in visualParts) if (p) p.SetActive(active);
         }
 
+        /// <summary>World-space AABB of the section box (valid even when its collider is disabled / a trigger).</summary>
+        public Bounds WorldBounds
+        {
+            get
+            {
+                var lb = GetLocalBounds();
+                var space = owner ? owner.transform : transform.parent;
+                if (!space) return new Bounds(lb.center, lb.size);
+                var wb = new Bounds(space.TransformPoint(lb.center), Vector3.zero);
+                var e = lb.extents;
+                for (int i = 0; i < 8; i++)
+                    wb.Encapsulate(space.TransformPoint(lb.center + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z)));
+                return wb;
+            }
+        }
+
         /// <summary>Section box in the owner building's local space (sections are axis-aligned in that space).</summary>
         public Bounds GetLocalBounds()
         {
