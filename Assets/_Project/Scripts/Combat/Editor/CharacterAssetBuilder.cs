@@ -30,7 +30,7 @@ namespace CowMeat.Combat.EditorTools
         private const string KaijuControllerPath = AnimRoot + "/Kaiju/KaijuLizard.controller";
         public const string RobotPrefabPath = PrefabRoot + "/PlayerRobot_MechStriker.prefab";
         public const string KaijuPrefabPath = PrefabRoot + "/Kaiju_Lizard.prefab";
-        public const string ScenePath = "Assets/_Project/Scenes/CombatTest_Assets.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Archive/CombatTest_Assets.unity";
 
         // Scales measured from the clips' bounds: mech idle 15.46 m tall, lizard idle 2.50 m tall.
         private const float RobotScale = PlayerRobotFactory.Height / 15.46f;

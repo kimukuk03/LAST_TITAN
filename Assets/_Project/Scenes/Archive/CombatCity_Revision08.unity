@@ -219651,7 +219651,7 @@ MonoBehaviour:
   showTitle: 1
   countdownSeconds: 3
   defeatCinematic: 1
-  prologueScenePath: Assets/_Project/Scenes/LastTitan_Prologue_R5.unity
+  prologueScenePath: Assets/_Project/Scenes/Main/Prologue.unity
   singleStepIntro: 1
   hudRevision6: 1
 --- !u!114 &1541399919

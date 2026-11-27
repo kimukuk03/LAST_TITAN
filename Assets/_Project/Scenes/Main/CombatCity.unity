@@ -219605,6 +219605,7 @@ GameObject:
   - component: {fileID: 1541399919}
   - component: {fileID: 1541399921}
   - component: {fileID: 1541399920}
+  - component: {fileID: 1541399922}
   m_Layer: 0
   m_Name: CombatGameManager
   m_TagString: Untagged
@@ -219653,7 +219654,8 @@ MonoBehaviour:
   showTitle: 1
   countdownSeconds: 3
   defeatCinematic: 1
-  prologueScenePath: Assets/_Project/Scenes/LastTitan_Prologue_R5.unity
+  victoryCinematic: 1
+  prologueScenePath: Assets/_Project/Scenes/Main/Prologue.unity
   singleStepIntro: 1
   hudRevision6: 1
 --- !u!114 &1541399919
@@ -219783,6 +219785,36 @@ MonoBehaviour:
   counterWindow: 0.6
   resetTime: 2.2
   resetDistance: 95
+--- !u!114 &1541399922
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1541399916}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 559d3ec0f8b4f9d4d97363709e7de377, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  reelTime: 0.85
+  roarTime: 0.8
+  buckleTime: 1
+  maxFallTime: 1.6
+  settleTime: 1.3
+  heroTime: 3.6
+  logInterval: 0.6
+  logHold: 1.4
+  maxFallAngle: 84
+  chestClearance: 8
+  tailDrop: 1.5
+  buckleSink: 5
+  fallClearLength: 70
+  victoryLog:
+  - KAIJU SIGNAL LOST
+  - HOSTILE TARGET NEUTRALIZED
+  - CITY DEFENSE COMPLETE
+  - MISSION ACCOMPLISHED
 --- !u!1 &1541745509
 GameObject:
   m_ObjectHideFlags: 0
@@ -263126,10 +263158,14 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: ramSpeed
-      value: 111
+      value: 150
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: enhancedFx
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
+      propertyPath: r11Attacks
       value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
@@ -263146,7 +263182,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: ramDuration
-      value: 1.2800001
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: ramKnockback
@@ -268533,6 +268569,10 @@ PrefabInstance:
       value: 24
       objectReference: {fileID: 0}
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
+      propertyPath: qIgnition
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: shotDamage
       value: 3
       objectReference: {fileID: 0}
@@ -268685,6 +268725,14 @@ MonoBehaviour:
   chargeTorsoLean: 12
   strikeTorsoLean: -6
   uppercutArmRaise: 158
+  igniteTorsoYaw: -22
+  igniteTorsoLean: 16
+  ignitePelvisDrop: 4.5
+  igniteKneeBend: 26
+  igniteTremble: 1.2
+  knockTorsoLean: 26
+  knockLegTrail: 30
+  knockPoseSpeed: 90
   boostInertia: 1
   inertiaAccelGain: 0.045
   inertiaSpeedGain: 0.11
@@ -268713,6 +268761,7 @@ MonoBehaviour:
   boostLegSpread: 5
   uppercutRearStep: 7
   uppercutFrontStep: 2
+  dashBankPerTurn: 0.06
 --- !u!1 &1899585888
 GameObject:
   m_ObjectHideFlags: 0

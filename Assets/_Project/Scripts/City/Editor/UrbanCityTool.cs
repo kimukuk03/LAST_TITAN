@@ -50,11 +50,11 @@ namespace CowMeat.City.EditorTools
 
         private static readonly string[] ProtectedScenes =
         {
-            "Assets/_Project/Scenes/CityMapLarge.unity",
-            "Assets/_Project/Scenes/CombatTest.unity",
-            "Assets/_Project/Scenes/CombatTest_Assets.unity",
-            "Assets/_Project/Scenes/DestructionTest.unity",
-            "Assets/_Project/Scenes/CombatCity_Urban.unity", // finished city: preserved (work on a copy)
+            "Assets/_Project/Scenes/Archive/CityMapLarge.unity",
+            "Assets/_Project/Scenes/Archive/CombatTest.unity",
+            "Assets/_Project/Scenes/Archive/CombatTest_Assets.unity",
+            "Assets/_Project/Scenes/Archive/DestructionTest.unity",
+            "Assets/_Project/Scenes/Archive/CombatCity_Urban.unity", // finished city: preserved (work on a copy)
         };
 
         // ================================================================== menu

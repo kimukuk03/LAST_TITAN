@@ -17,7 +17,7 @@ namespace CowMeat.City.EditorTools
     /// </summary>
     public static class CityGeneratorLarge
     {
-        public const string ScenePath = "Assets/_Project/Scenes/CityMapLarge.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Archive/CityMapLarge.unity";
         private const string RootName = "CityRoot";
         private const int Seed = 2611;
 

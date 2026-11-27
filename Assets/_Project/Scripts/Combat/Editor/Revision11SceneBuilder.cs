@@ -15,12 +15,15 @@ namespace CowMeat.Combat.EditorTools
     /// </summary>
     public static class Revision11SceneBuilder
     {
-        private const string Dir = "Assets/_Project/Scenes/";
+        // Scene layout since the scene clean-up: the Revision11 results now live as Main/CombatCity, Test/KaijuAttackLab
+        // and Test/MechWeaponLab (moved, same GUIDs). This builder only ever writes regenerated copies into Archive, so
+        // running it again can never overwrite the main / test scenes.
+        private const string Dir = "Assets/_Project/Scenes/Archive/";
         private const string R10 = Dir + "CombatCity_Revision10.unity";
-        private const string R11 = Dir + "CombatCity_Revision11.unity";
+        private const string R11 = Dir + "CombatCity_Revision11_Rebuilt.unity";
         private const string LabR9 = Dir + "KaijuAttackLab_R9.unity";
-        private const string LabR11 = Dir + "KaijuAttackLab_R11.unity";
-        private const string WeaponLab = Dir + "MechWeaponLab.unity";
+        private const string LabR11 = Dir + "KaijuAttackLab_R11_Rebuilt.unity";
+        private const string WeaponLab = Dir + "MechWeaponLab_Rebuilt.unity";
         private const string Weapons = "Assets/MediumMechStriker/Prefabs/ScifiMechStandardWeapons/";
         private const string Ammo = "Assets/MediumMechStriker/Prefabs/ScifiMechAmmunition/";
 

@@ -6,66 +6,15 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/_Project/Scenes/CombatCity_Revision10.unity
-    guid: 19b34d6c4e9d05749ae74be1c449c510
+    path: Assets/_Project/Scenes/Main/CombatCity.unity
+    guid: eeb593761939f7a4494c3f38a801ce3c
   - enabled: 1
-    path: Assets/_Project/Scenes/CombatCity_Revision09.unity
-    guid: d07e581b63678fb4cb6865c542351349
-  - enabled: 1
-    path: Assets/_Project/Scenes/CombatCity_Revision08.unity
-    guid: 686671f3640dac041a395ffa77a287db
-  - enabled: 1
-    path: Assets/_Project/Scenes/CombatCity_Revision07.unity
-    guid: 4efce8b93f0b0d545b6a9bf95e81b405
-  - enabled: 1
-    path: Assets/_Project/Scenes/CombatCity_Revision06.unity
-    guid: 9ef3a63e3fb0a184091459b3ec001af5
-  - enabled: 1
-    path: Assets/_Project/Scenes/LastTitan_Prologue_R5.unity
+    path: Assets/_Project/Scenes/Main/Prologue.unity
     guid: 57be0075a1447fa48944d9dc63f479b7
   - enabled: 1
-    path: Assets/_Project/Scenes/KaijuAttackLab.unity
-    guid: 49f318dff0ba2c54295dfe0793ea87fd
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Revision05.unity
-    guid: fee9290df9bdece4f9854d095d11ea3e
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Revision04.unity
-    guid: f302c61aeaa432a45a7fbfb2a761b6a4
-  - enabled: 0
-    path: Assets/_Project/Scenes/LastTitan_Prologue_R4.unity
-    guid: dd9057da0a80f4041848a39c558cc633
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Revision03.unity
-    guid: d2f74c98d3100d1478b7576229ba175f
-  - enabled: 0
-    path: Assets/_Project/Scenes/LastTitan_Prologue.unity
-    guid: d75d62ec3a9fc9a4dac0ba2ebe7b83ce
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Revision02.unity
-    guid: 85441c92cd031084d9605bc9a669fd49
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_FinalPass.unity
-    guid: 36c4fb919c5426a4782fa407a0af0a62
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Balanced.unity
-    guid: 77f602d07ad482c46bbe130ed8be214f
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatTest.unity
-    guid: 505972486d3e7c442872c65257834fdc
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatTest_Assets.unity
-    guid: 949d3bdc41790284ba5ef80249a24575
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Urban.unity
-    guid: c6e45942777405345bca276ca462099b
-  - enabled: 0
-    path: Assets/_Project/Scenes/CombatCity_Polished.unity
-    guid: 011764ea67d8e014dbf5c0986cbe0d9c
+    path: Assets/_Project/Scenes/Test/KaijuAttackLab.unity
+    guid: ccd82613a6f34f346a54fcf5e22cb85c
   - enabled: 1
-    path: Assets/_Project/Scenes/KaijuAttackLab_R8.unity
-    guid: 05cef3defe193c9499618b405bdfc993
-  - enabled: 1
-    path: Assets/_Project/Scenes/KaijuAttackLab_R9.unity
-    guid: 9770bae34d2730646a6d5149328ea7ce
+    path: Assets/_Project/Scenes/Test/MechWeaponLab.unity
+    guid: ba2505bb5b677574eb1af7e252b2ee58
   m_configObjects: {}

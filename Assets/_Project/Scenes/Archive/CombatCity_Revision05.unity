@@ -56033,55 +56033,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 390062095}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &390805960
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 390805962}
-  - component: {fileID: 390805961}
-  m_Layer: 0
-  m_Name: PrologueDirectorR5
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &390805961
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 390805960}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 00b0c5d279c6b924780f5f079940e820, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  battleScenePath: Assets/_Project/Scenes/CombatCity_Revision05.unity
-  kaijuPos: {x: 20, y: 0, z: 215}
-  sweepEndLocal: {x: 25, y: 31, z: 17}
-  walkSpeed: 8.5
-  duration: 14.5
---- !u!4 &390805962
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 390805960}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &391512551
 GameObject:
   m_ObjectHideFlags: 0
@@ -105199,6 +105150,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
+  - {fileID: 1541399917}
   - {fileID: 1899105985}
   - {fileID: 1856673226}
   m_Father: {fileID: 0}
@@ -219640,6 +219592,65 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1541345791}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1541399916
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1541399917}
+  - component: {fileID: 1541399918}
+  m_Layer: 0
+  m_Name: CombatGameManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1541399917
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1541399916}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 746850669}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1541399918
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1541399916}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 87ae26a764de25e459a06c70f63ee833, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  player: {fileID: 1899105986}
+  kaiju: {fileID: 1856673227}
+  city: {fileID: 1260055060}
+  resultDelay: 1.5
+  cityLossLimit: 0.7
+  victoryResultDelay: 3.6
+  gradeS: 0.08
+  gradeA: 0.18
+  gradeB: 0.35
+  killSlowMotion: 0.35
+  killSlowMotionTime: 1.2
+  showTitle: 1
+  countdownSeconds: 3
+  prologueScenePath: Assets/_Project/Scenes/Main/Prologue.unity
+  singleStepIntro: 1
 --- !u!1 &1541745509
 GameObject:
   m_ObjectHideFlags: 0
@@ -263070,6 +263081,17 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 414955277383131348, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
   m_PrefabInstance: {fileID: 1856673225}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &1856673227 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 5484190960289615555, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
+  m_PrefabInstance: {fileID: 1856673225}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1856673228}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ec2fe64438b76e148812896a3cc27fe3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &1856673228 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 72928773408897769, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
@@ -268344,7 +268366,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: meleeHitSnap
-      value: 3.5
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: missileCount
@@ -268436,6 +268458,17 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 8881720239199955781, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
   m_PrefabInstance: {fileID: 1899105984}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &1899105986 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 2675706542012215310, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
+  m_PrefabInstance: {fileID: 1899105984}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ec2fe64438b76e148812896a3cc27fe3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &1899585888
 GameObject:
   m_ObjectHideFlags: 0
@@ -339591,4 +339624,3 @@ SceneRoots:
   - {fileID: 1260055061}
   - {fileID: 384911545}
   - {fileID: 746850669}
-  - {fileID: 390805962}

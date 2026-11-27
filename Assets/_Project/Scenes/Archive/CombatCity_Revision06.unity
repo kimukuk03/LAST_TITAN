@@ -219602,10 +219602,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1541399917}
   - component: {fileID: 1541399918}
-  - component: {fileID: 1541399919}
-  - component: {fileID: 1541399921}
-  - component: {fileID: 1541399920}
-  - component: {fileID: 1541399922}
   m_Layer: 0
   m_Name: CombatGameManager
   m_TagString: Untagged
@@ -219645,7 +219641,7 @@ MonoBehaviour:
   city: {fileID: 1260055060}
   resultDelay: 1.5
   cityLossLimit: 0.7
-  victoryResultDelay: 5.5
+  victoryResultDelay: 3.6
   gradeS: 0.08
   gradeA: 0.18
   gradeB: 0.35
@@ -219653,168 +219649,9 @@ MonoBehaviour:
   killSlowMotionTime: 1.2
   showTitle: 1
   countdownSeconds: 3
-  defeatCinematic: 1
-  victoryCinematic: 1
-  prologueScenePath: Assets/_Project/Scenes/LastTitan_Prologue_R5.unity
+  prologueScenePath: Assets/_Project/Scenes/Main/Prologue.unity
   singleStepIntro: 1
   hudRevision6: 1
---- !u!114 &1541399919
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1541399916}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 17a876afa21625846b89cdf560a887e0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  robotCinematic: 1
-  staggerTime: 0.55
-  fallImpactTime: 1.25
-  approachMaxTime: 2.6
-  liftTime: 1
-  holdTime: 0.3
-  stompTime: 0.17
-  pressTime: 0.75
-  fadeTime: 0.9
-  logInterval: 0.6
-  logHold: 1.3
-  stompForward: 17
-  stompSide: 6
-  liftHeight: 15
-  approachSpeed: 40
-  maxApproachDistance: 150
-  chestFallback: 4
-  robotLog:
-  - TITAN SYSTEM OFFLINE
-  - PILOT SIGNAL LOST
-  - CITY DEFENSE FAILED
-  - MISSION FAILED
-  cityLog:
-  - CITY DAMAGE CRITICAL
-  - CIVILIAN ZONES LOST
-  - CITY DEFENSE FAILED
-  - MISSION FAILED
---- !u!114 &1541399920
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1541399916}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2909d605a9b0f334c95efdaf32d67b2b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  cloudShader: {fileID: 4800000, guid: 5a32fa878b631544799589a96ef5cebf, type: 3}
-  overcast:
-    skyTint: {r: 0.36, g: 0.38, b: 0.42, a: 1}
-    ground: {r: 0.3, g: 0.3, b: 0.31, a: 1}
-    exposure: 0.95
-    atmosphere: 1.7
-    sunIntensity: 0.72
-    sunColor: {r: 0.84, g: 0.87, b: 0.95, a: 1}
-    shadowStrength: 0.6
-    ambSky: {r: 0.47, g: 0.51, b: 0.58, a: 1}
-    ambEquator: {r: 0.43, g: 0.45, b: 0.48, a: 1}
-    ambGround: {r: 0.26, g: 0.26, b: 0.27, a: 1}
-    fogColor: {r: 0.56, g: 0.59, b: 0.63, a: 1}
-    fogDensity: 0.0016
-    cloudColor: {r: 0.66, g: 0.68, b: 0.71, a: 1}
-    cloudShade: {r: 0.4, g: 0.42, b: 0.45, a: 1}
-    cloudOpacity: 0.92
-    cloudCoverage: 0.82
-  clear:
-    skyTint: {r: 0.5, g: 0.56, b: 0.66, a: 1}
-    ground: {r: 0.38, g: 0.35, b: 0.32, a: 1}
-    exposure: 1.4
-    atmosphere: 1
-    sunIntensity: 1.55
-    sunColor: {r: 1, g: 0.88, b: 0.7, a: 1}
-    shadowStrength: 0.95
-    ambSky: {r: 0.62, g: 0.66, b: 0.74, a: 1}
-    ambEquator: {r: 0.62, g: 0.58, b: 0.52, a: 1}
-    ambGround: {r: 0.36, g: 0.33, b: 0.3, a: 1}
-    fogColor: {r: 0.78, g: 0.76, b: 0.72, a: 1}
-    fogDensity: 0.0007
-    cloudColor: {r: 1, g: 0.97, b: 0.92, a: 1}
-    cloudShade: {r: 0.8, g: 0.78, b: 0.75, a: 1}
-    cloudOpacity: 0.85
-    cloudCoverage: 0.22
-  storm:
-    skyTint: {r: 0.22, g: 0.23, b: 0.26, a: 1}
-    ground: {r: 0.18, g: 0.18, b: 0.19, a: 1}
-    exposure: 0.55
-    atmosphere: 2.2
-    sunIntensity: 0.32
-    sunColor: {r: 0.7, g: 0.75, b: 0.85, a: 1}
-    shadowStrength: 0.35
-    ambSky: {r: 0.3, g: 0.32, b: 0.37, a: 1}
-    ambEquator: {r: 0.27, g: 0.28, b: 0.3, a: 1}
-    ambGround: {r: 0.16, g: 0.16, b: 0.17, a: 1}
-    fogColor: {r: 0.34, g: 0.36, b: 0.4, a: 1}
-    fogDensity: 0.0024
-    cloudColor: {r: 0.36, g: 0.37, b: 0.4, a: 1}
-    cloudShade: {r: 0.18, g: 0.19, b: 0.21, a: 1}
-    cloudOpacity: 1
-    cloudCoverage: 1
-  victoryTransition: 4.5
-  defeatTransition: 2.5
-  rainRate: 2600
-  rainArea: 170
-  rainHeight: 70
-  rainSpeed: 95
-  rainVolume: 0.55
---- !u!114 &1541399921
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1541399916}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2ee8b2ae9dd231b4a9524e6bd74cf3e9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  firstHitStun: 0.35
-  attackerRecovery: 0.45
-  counterWindow: 0.6
-  resetTime: 2.2
-  resetDistance: 95
---- !u!114 &1541399922
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1541399916}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 559d3ec0f8b4f9d4d97363709e7de377, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  reelTime: 0.85
-  roarTime: 0.8
-  buckleTime: 1
-  maxFallTime: 1.6
-  settleTime: 1.3
-  heroTime: 3.6
-  logInterval: 0.6
-  logHold: 1.4
-  maxFallAngle: 84
-  chestClearance: 8
-  tailDrop: 1.5
-  buckleSink: 5
-  fallClearLength: 70
-  victoryLog:
-  - KAIJU SIGNAL LOST
-  - HOSTILE TARGET NEUTRALIZED
-  - CITY DEFENSE COMPLETE
-  - MISSION ACCOMPLISHED
 --- !u!1 &1541745509
 GameObject:
   m_ObjectHideFlags: 0
@@ -263153,22 +262990,6 @@ PrefabInstance:
       value: Kaiju_Lizard
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: r9Combat
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: ramSpeed
-      value: 150
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: enhancedFx
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: r11Attacks
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: recoverMax
       value: 1.6
       objectReference: {fileID: 0}
@@ -263177,32 +262998,8 @@ PrefabInstance:
       value: 0.9
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: tacticalAI
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: ramDuration
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: ramKnockback
-      value: 120
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: ramBreakWalls
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: grabThrowSpeed
-      value: 95
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: beamWorldDamage
       value: 140
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: grabThrowDamping
-      value: 0.35
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: staggerThreshold
@@ -263213,16 +263010,12 @@ PrefabInstance:
       value: 350
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
-      propertyPath: instantHitReaction
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: beamSectionDamageScale
       value: 0.225
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: grabImpactBuildingScale
-      value: 1.2
+      value: 0.2
       objectReference: {fileID: 0}
     - target: {fileID: 178094537766231411, guid: 9f8e9dd5849a2ff4684030a620f1fe1c, type: 3}
       propertyPath: pushImpactDamagePerSpeed
@@ -268569,10 +268362,6 @@ PrefabInstance:
       value: 24
       objectReference: {fileID: 0}
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
-      propertyPath: qIgnition
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: shotDamage
       value: 3
       objectReference: {fileID: 0}
@@ -268599,10 +268388,6 @@ PrefabInstance:
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: tracerColor.g
       value: 0.75
-      objectReference: {fileID: 0}
-    - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
-      propertyPath: qContactStrike
-      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5529366079171054462, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
       propertyPath: missileCooldown
@@ -268671,10 +268456,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 8161930420026821967, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1899105988}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
 --- !u!4 &1899105985 stripped
 Transform:
@@ -268686,82 +268468,12 @@ MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 2675706542012215310, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
   m_PrefabInstance: {fileID: 1899105984}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1899105987}
+  m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ec2fe64438b76e148812896a3cc27fe3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
---- !u!1 &1899105987 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 8161930420026821967, guid: b01029a49d13c27468d3758e5b0cb673, type: 3}
-  m_PrefabInstance: {fileID: 1899105984}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &1899105988
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1899105987}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 58e0d66e87a008f4a966481c34d4cd1b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  upperArmScale: 1.06
-  forearmScale: 1.06
-  forearmLength: 1.04
-  armPose: 1
-  idleWeight: 0.9
-  idleShoulderOut: 12
-  idleArmForward: 4
-  idleElbowBend: 10
-  keepClipSwing: 1
-  fireShoulderOut: 25
-  fireArmForward: 32
-  fireKickUpper: 4
-  fireKickFore: 9
-  chargeTorsoLean: 12
-  strikeTorsoLean: -6
-  uppercutArmRaise: 158
-  igniteTorsoYaw: -22
-  igniteTorsoLean: 16
-  ignitePelvisDrop: 4.5
-  igniteKneeBend: 26
-  igniteTremble: 1.2
-  knockTorsoLean: 26
-  knockLegTrail: 30
-  knockPoseSpeed: 90
-  boostInertia: 1
-  inertiaAccelGain: 0.045
-  inertiaSpeedGain: 0.11
-  inertiaMaxAngle: 28
-  inertiaSideFactor: 0.45
-  inertiaFrequency: 8
-  inertiaDamping: 0.42
-  inertiaWalkFactor: 0.15
-  dashBodyPose: 1
-  dashLeanForward: 16
-  dashLeanBack: 9
-  dashLeanSide: 12
-  dashLeanSpeed: 110
-  dashKneeBend: 14
-  airThighForward: 18
-  airKneeBend: 34
-  airArmOut: 30
-  airArmBack: 24
-  airArmWeight: 0.75
-  legPose: 1
-  legSpreadAngle: 9
-  hipOutwardRotation: 7
-  kneeBend: 9
-  toeOut: 7
-  maxPelvisDrop: 2
-  boostLegSpread: 5
-  uppercutRearStep: 7
-  uppercutFrontStep: 2
-  dashBankPerTurn: 0.06
 --- !u!1 &1899585888
 GameObject:
   m_ObjectHideFlags: 0

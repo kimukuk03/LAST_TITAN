@@ -26,7 +26,7 @@ namespace CowMeat.Combat
     [DefaultExecutionOrder(500)]
     public class PrologueDirectorR5 : MonoBehaviour
     {
-        public string battleScenePath = "Assets/_Project/Scenes/CombatCity_Revision05.unity";
+        public string battleScenePath = "Assets/_Project/Scenes/Main/CombatCity.unity";
         public Vector3 kaijuPos = new Vector3(20f, 0f, 215f);
         [Tooltip("End of the pinned claw sweep (kaiju local space, measured): where the red titan's shoulder is placed.")]
         public Vector3 sweepEndLocal = new Vector3(25f, 31f, 17f);

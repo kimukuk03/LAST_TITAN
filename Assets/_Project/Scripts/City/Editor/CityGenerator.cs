@@ -15,7 +15,7 @@ namespace CowMeat.City.EditorTools
     /// </summary>
     public static class CityGenerator
     {
-        public const string ScenePath = "Assets/_Project/Scenes/CityMap.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Archive/CityMap.unity";
         public const string RootName = "CityRoot";
         private const string MaterialFolder = "Assets/_Project/Materials/City";
         public const string CatalogPath = "Assets/_Project/Settings/BuildingVisualCatalog.asset";

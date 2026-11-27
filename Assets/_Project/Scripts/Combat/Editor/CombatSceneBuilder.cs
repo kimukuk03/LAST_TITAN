@@ -10,13 +10,13 @@ using UnityEngine;
 namespace CowMeat.Combat.EditorTools
 {
     /// <summary>
-    /// Builds Assets/_Project/Scenes/CombatTest.unity: a copy of CityMapLarge (city untouched) + robot, kaiju,
+    /// Builds Assets/_Project/Scenes/Archive/CombatTest.unity: a copy of CityMapLarge (city untouched) + robot, kaiju,
     /// third-person camera and the combat manager/HUD. Safe to re-run (re-copies the city scene).
     /// </summary>
     public static class CombatSceneBuilder
     {
-        public const string SourceScene = "Assets/_Project/Scenes/CityMapLarge.unity";
-        public const string ScenePath = "Assets/_Project/Scenes/CombatTest.unity";
+        public const string SourceScene = "Assets/_Project/Scenes/Archive/CityMapLarge.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Archive/CombatTest.unity";
 
         public static readonly Vector3 RobotSpawn = new Vector3(0f, 0f, -70f);
         public static readonly Vector3 KaijuSpawn = new Vector3(0f, 0f, 90f);
