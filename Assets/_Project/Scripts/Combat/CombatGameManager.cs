@@ -57,7 +57,15 @@ namespace CowMeat.Combat
         /// <summary>A menu / result screen is up: the camera keeps the cursor free.</summary>
         public static bool CursorFree => current && (current.phase != Phase.Playing || current.ResultVisible);
         public EndCause Cause { get; private set; } = EndCause.None;
-        public float BattleCityDamage => Mathf.Max(0f, (city ? city.DamageRatio : 0f) - startCityDamage);
+        public float BattleCityDamage => statsFrozen ? frozenCityDamage : Mathf.Max(0f, (city ? city.DamageRatio : 0f) - startCityDamage);
+        private int CollapsedThisBattle => statsFrozen ? frozenCollapsed : (city ? Mathf.Max(0, city.CollapsedCount - startCollapsed) : 0);
+
+        [Header("Defeat cinematic (Revision07)")]
+        [Tooltip("Defeat plays DefeatCinematic first (robot HP 0: fall + kaiju stomp + log; city lost: alarm + log), then the DEFEAT result.")]
+        [SerializeField] private bool defeatCinematic = false;
+        private bool statsFrozen, resultHold;
+        private float frozenCityDamage;
+        private int frozenCollapsed;
         public float BattleTime => battleTime;
 
         private Phase phase = Phase.Playing;
@@ -99,6 +107,8 @@ namespace CowMeat.Combat
         private void OnEnable()
         {
             current = this;
+            // Revision07: the director must exist before the robot can die (it takes over the collapse).
+            if (defeatCinematic && !GetComponent<DefeatCinematic>()) gameObject.AddComponent<DefeatCinematic>();
             if (!player) player = FindTeam(Team.Player);
             if (!kaiju) kaiju = FindTeam(Team.Kaiju);
             if (!city) city = FindObjectOfType<CityDamageTracker>();
@@ -221,10 +231,28 @@ namespace CowMeat.Combat
         private void End(Result r, EndCause cause)
         {
             if (State != Result.Fighting) return;
+            if (r == Result.Defeat)
+            {
+                // the result is fixed here: nothing that still happens during the defeat sequence changes it
+                frozenCityDamage = BattleCityDamage;
+                frozenCollapsed = CollapsedThisBattle;
+                statsFrozen = true;
+            }
             State = r;
             Cause = cause;
             endTime = Time.unscaledTime;
             if (phase == Phase.Paused) SetPhase(Phase.Playing);
+            if (r == Result.Defeat && defeatCinematic)
+            {
+                var dc = GetComponent<DefeatCinematic>();
+                if (!dc) dc = gameObject.AddComponent<DefeatCinematic>();
+                resultHold = true;
+                dc.Begin(cause == EndCause.RobotDestroyed, () =>
+                {
+                    resultHold = false;
+                    endTime = Time.unscaledTime - ResultDelay; // result panel fades in now
+                });
+            }
         }
 
         private IEnumerator KillSlowMotion()
@@ -235,7 +263,7 @@ namespace CowMeat.Combat
         }
 
         private float ResultDelay => Cause == EndCause.KaijuDefeated ? victoryResultDelay : resultDelay;
-        private bool ResultVisible => State != Result.Fighting && Time.unscaledTime - endTime > ResultDelay;
+        private bool ResultVisible => State != Result.Fighting && !resultHold && Time.unscaledTime - endTime > ResultDelay;
 
         // ------------------------------------------------------------------ flow
 
@@ -911,7 +939,7 @@ namespace CowMeat.Combat
             else if (phase == Phase.Intro) { } // the entrance shows no HUD (BattleIntro draws its own title)
             else
             {
-                DrawHud();
+                if (!DefeatCinematic.Played) DrawHud(); // the defeat sequence / its black screen replace the HUD
                 if (phase == Phase.Countdown) DrawCountdown();
                 else if (phase == Phase.Paused) DrawPause();
                 else if (ResultVisible) DrawResult();
@@ -1229,7 +1257,7 @@ namespace CowMeat.Combat
             Row("SCORE", win ? Score.ToString("N0") : "-");
             Row("BATTLE TIME", Clock(battleTime));
             Row("CITY DAMAGE", $"{BattleCityDamage * 100f:0.0}%");
-            Row("BUILDINGS COLLAPSED", (city ? Mathf.Max(0, city.CollapsedCount - startCollapsed) : 0).ToString());
+            Row("BUILDINGS COLLAPSED", CollapsedThisBattle.ToString());
             Row("ROBOT HP LEFT", player ? $"{Mathf.CeilToInt(player.CurrentHealth)} / {player.MaxHealth:0}" : "-");
 
             if (a > 0.5f)

@@ -189,6 +189,22 @@ namespace CowMeat.Player
         private Vector3 aimPoint;
 
         private bool dead;
+        private bool cinematicFrozen;
+
+        /// <summary>
+        /// Defeat cinematic: the fallen robot stops simulating (no gravity / Move, controller capsule off so the kaiju can
+        /// step up to the wreck). Only a scene reload brings it back.
+        /// </summary>
+        public void FreezeForCinematic()
+        {
+            if (cinematicFrozen) return;
+            cinematicFrozen = true;
+            knockedBack = grabbed = false;
+            horizontalVelocity = Vector3.zero;
+            verticalVelocity = 0f;
+            if (minigunAudio) minigunAudio.SetFiring(false);
+            if (cc) cc.enabled = false;
+        }
 
         private float slideTimer;
         private bool knockedBack, grabbed;
@@ -291,7 +307,7 @@ namespace CowMeat.Player
         private void Update()
         {
             float dt = Time.deltaTime;
-            if (dt <= 0f) return;
+            if (dt <= 0f || cinematicFrozen) return;
 
             // Safety net in every state: never stay below the street (rubble depenetration, collapsing slabs).
             if (!grabbed && transform.position.y < -2f) ClampAboveGround();
@@ -573,7 +589,8 @@ namespace CowMeat.Player
         {
             if (dashInvulnTimer > 0f) dashInvulnTimer -= dt;
             if (postKnockInvuln > 0f) postKnockInvuln -= dt;
-            Health.Invulnerable = !dead && (dashInvulnTimer > 0f || postKnockInvuln > 0f);
+            // Battle over: no more damage of any kind (defeat sequence / result screen).
+            Health.Invulnerable = !dead && (dashInvulnTimer > 0f || postKnockInvuln > 0f || CombatGameManager.BattleOver);
         }
 
         private void OnControllerColliderHit(ControllerColliderHit hit)
@@ -1155,10 +1172,12 @@ namespace CowMeat.Player
             meleePhase = MeleePhase.None;
             aimHoldTimer = 0f;
             Health.Invulnerable = false;
+            if (minigunAudio) minigunAudio.SetFiring(false);
             if (rig)
             {
                 rig.ClearAim();
-                rig.Collapse();
+                // Revision07: the defeat cinematic plays the stagger first and starts the fall itself.
+                if (!DefeatCinematic.HandlesRobotDeath) rig.Collapse();
             }
             ThirdPersonCamera.Shake(2.5f, 0.5f);
         }

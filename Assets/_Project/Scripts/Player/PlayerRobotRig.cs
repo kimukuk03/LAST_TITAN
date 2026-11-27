@@ -51,6 +51,23 @@ namespace CowMeat.Player
         private float upT = -1f, upImpact = 0.3f;
         private static readonly int HitFrontStateId = Animator.StringToHash("HitFront");
         private static readonly int HitBackStateId = Animator.StringToHash("HitBack");
+        private static readonly int DeathFallStateId = Animator.StringToHash("DeathFall");
+        private static readonly int DeathPoseStateId = Animator.StringToHash("DeathPose");
+        private TitanPoseLayer pose;
+        private int lastCombo;
+
+        // ---- read-only state for the pose layer (Revision07) ----
+        /// <summary>A punch / kick clip started by <see cref="Punch"/> is still playing.</summary>
+        public bool AttackClipActive => Time.time < attackUntil;
+        /// <summary>The kick (combo finisher) clip is playing: it owns the legs.</summary>
+        public bool KickActive => Time.time < attackUntil && lastCombo >= 2;
+        /// <summary>The hit-reaction clip forced by a melee / knockback hit is playing.</summary>
+        public bool HitReactionActive => Time.time < forcedHitUntil;
+        public bool IsAirborne => airborne;
+        public bool IsGrounded => grounded;
+        public float HorizontalSpeed => speed;
+        public bool IsCollapsing => collapsing;
+        public TitanPoseLayer Pose => pose;
 
         [Header("Locomotion")]
         public float strideLength = 34f;     // meters per full step cycle
@@ -135,6 +152,9 @@ namespace CowMeat.Player
                 if (!hasAirParams)
                     Debug.LogWarning("[PlayerRobotRig] Animator has no 'Grounded' parameter: run Tools/Combat/Add Robot Jump + Hover Animator States.");
                 lastPos = transform.position;
+                pose = GetComponent<TitanPoseLayer>();
+                if (pose && pose.enabled) pose.Init(this, animator.transform);
+                else pose = null;
 
                 // Boost dash thrusters on the backpack (rides on the UpperTorso bone).
                 var upper = aimBone ? aimBone : FindDeep(animator.transform, "UpperTorso");
@@ -230,6 +250,7 @@ namespace CowMeat.Player
         public void Punch(int combo, float windup)
         {
             var p = new ArmPunch { active = true, t = 0f, windup = Mathf.Max(0.01f, windup), power = combo == 2 ? 1.25f : 1f };
+            lastCombo = combo;
             if (combo == 1) punchL = p;
             else punchR = p;
 
@@ -259,6 +280,7 @@ namespace CowMeat.Player
             Punch(0, impactTime);
             upT = 0f;
             upImpact = Mathf.Max(0.05f, impactTime);
+            if (pose) pose.BeginUppercut(impactTime);
         }
 
         public void ClearAim() => hasAim = false;
@@ -354,7 +376,15 @@ namespace CowMeat.Player
         /// <summary>Animator mode: locomotion / dash parameters from the actual motion, then the aim pitch on top.</summary>
         private void UpdateAnimator(float dt)
         {
-            if (dt <= 0f || !animator.isInitialized) return; // first frame after a (re)load: parameters would warn
+            if (dt <= 0f) return;
+            if (collapsing && !animator.enabled)
+            {
+                // death pose held (see below): only the procedural layers still run
+                collapseT += dt;
+                if (pose) pose.ApplyCollapsed(dt);
+                return;
+            }
+            if (!animator.isInitialized) return; // first frame after a (re)load: parameters would warn
             var v = (transform.position - lastPos) / dt;
             lastPos = transform.position;
             v.y = 0f;
@@ -380,6 +410,15 @@ namespace CowMeat.Player
                     collapseImpactDone = true;
                     ThirdPersonCamera.Shake(4f, 0.6f);
                 }
+                // The fall has played out: hold the final frame. The controller's AnyState -> DeathFall transition (Dead)
+                // would otherwise start the fall again as soon as the state moves on to DeathPose.
+                if (collapseT > 1.2f && !animator.IsInTransition(0))
+                {
+                    var st = animator.GetCurrentAnimatorStateInfo(0);
+                    if (st.shortNameHash == DeathPoseStateId || (st.shortNameHash == DeathFallStateId && st.normalizedTime >= 0.97f))
+                        animator.enabled = false;
+                }
+                if (pose) pose.ApplyCollapsed(dt);
                 return;
             }
 
@@ -396,7 +435,8 @@ namespace CowMeat.Player
             // Hit flinch on the torso (always; the full-body hit clip only plays when standing, see Flinch).
             flinch = Mathf.MoveTowards(flinch, 0f, dt * 5f);
             var flinchRot = Quaternion.AngleAxis(flinch * 7f, transform.TransformDirection(flinchAxis));
-            if (aimAdd.Valid) aimAdd.Apply(flinchRot * Quaternion.AngleAxis(aimPitch - recoil * 4f, transform.right));
+            float poseLean = pose ? pose.TorsoPitch : 0f; // Revision07: Q lean in / strike lean back / boost sway
+            if (aimAdd.Valid) aimAdd.Apply(flinchRot * Quaternion.AngleAxis(aimPitch - recoil * 4f + poseLean, transform.right));
             ApplyArmRecoil(dt);
         }
 
@@ -405,6 +445,13 @@ namespace CowMeat.Player
         {
             armRecoilL = Mathf.MoveTowards(armRecoilL, 0f, dt * 12f);
             armRecoilR = Mathf.MoveTowards(armRecoilR, 0f, dt * 12f);
+            if (pose)
+            {
+                // Revision07 pose layer owns the arm / leg bones (idle, minigun, Q, boost inertia, per-round kick).
+                if (upT >= 0f && (upT += dt) > upImpact + 0.64f) upT = -1f;
+                pose.Apply(dt, armRecoilL, armRecoilR);
+                return;
+            }
             // Uppercut swing angles (deg about the robot's right axis: + = back / down, - = forward / up).
             float upU = 0f, upL = 0f;
             if (upT >= 0f)

@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Revision07.unity
+    guid: 4efce8b93f0b0d545b6a9bf95e81b405
+  - enabled: 1
     path: Assets/_Project/Scenes/CombatCity_Revision06.unity
     guid: 9ef3a63e3fb0a184091459b3ec001af5
   - enabled: 1

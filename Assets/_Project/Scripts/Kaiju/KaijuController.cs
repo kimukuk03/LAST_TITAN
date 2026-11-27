@@ -390,9 +390,87 @@ namespace CowMeat.Kaiju
             State = KaijuState.Idle;
         }
 
+        // ------------------------------------------------------------------ defeat cinematic (Revision07)
+
+        private bool cinematic;
+        private float cinematicStall;
+        /// <summary>The defeat cinematic drives the kaiju (no AI, no attacks; it walks / turns only when told).</summary>
+        public bool InCinematic => cinematic;
+
+        /// <summary>Stops everything in progress (same as the battle-end halt) and hands the body to the cinematic.</summary>
+        public void BeginCinematic()
+        {
+            if (State == KaijuState.Dead) return;
+            haltedForBattleEnd = false;
+            HaltForBattleEnd();
+            cinematic = true;
+            if (Health != null) Health.Invulnerable = true; // missiles still in the air do nothing any more
+        }
+
+        /// <summary>
+        /// One cinematic step toward <paramref name="destination"/> (flat): turns toward it, walks with the normal walk
+        /// clip (Chase state drives the locomotion blend), stops within <paramref name="arriveRadius"/>. A building that
+        /// stalls the capsule for a moment is walked through (controller off: the shot must not freeze). Returns the
+        /// remaining flat distance.
+        /// </summary>
+        public float CinematicWalk(Vector3 destination, float speed, float arriveRadius, float dt)
+        {
+            if (!cinematic || State == KaijuState.Dead) return 0f;
+            var to = Flat(destination - transform.position);
+            float dist = to.magnitude;
+            if (dist <= arriveRadius)
+            {
+                State = KaijuState.Idle;
+                if (rig) rig.walk = 0f;
+                return dist;
+            }
+            State = KaijuState.Chase;
+            TurnToward(to, 120f, dt);
+            float angle = Vector3.Angle(transform.forward, to);
+            float sp = Mathf.Min(speed * Mathf.Clamp01(1.25f - angle / 90f), dist / Mathf.Max(dt, 1e-3f));
+            var step = transform.forward * sp * dt;
+            var before = transform.position;
+            if (cc.enabled)
+            {
+                if (cc.isGrounded && verticalVel < 0f) verticalVel = -2f;
+                else verticalVel -= gravity * dt;
+                cc.Move(step + Vector3.up * verticalVel * dt);
+                float moved = Flat(transform.position - before).magnitude;
+                cinematicStall = moved < sp * dt * 0.3f ? cinematicStall + dt : 0f;
+                if (cinematicStall > 0.5f) cc.enabled = false; // blocked: ghost through for the shot
+            }
+            else transform.position += step;
+            if (rig) rig.walk = Mathf.Clamp01(sp / Mathf.Max(0.01f, walkSpeed) + 0.1f);
+            return dist;
+        }
+
+        /// <summary>Stands (idle clip) and turns toward <paramref name="flatDir"/>; returns the remaining angle.</summary>
+        public float CinematicFace(Vector3 flatDir, float degPerSec, float dt)
+        {
+            if (!cinematic) return 0f;
+            State = KaijuState.Idle;
+            if (rig) rig.walk = 0f;
+            flatDir = Flat(flatDir);
+            TurnToward(flatDir, degPerSec, dt);
+            return flatDir.sqrMagnitude > 1e-4f ? Vector3.Angle(transform.forward, flatDir) : 0f;
+        }
+
+        /// <summary>Moves the body directly (cut between shots: places the kaiju where the approach should start).</summary>
+        public void CinematicPlace(Vector3 position, Vector3 faceDir)
+        {
+            if (!cinematic) return;
+            bool on = cc.enabled;
+            cc.enabled = false;
+            transform.position = position;
+            faceDir = Flat(faceDir);
+            if (faceDir.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            cc.enabled = on;
+        }
+
         private void Update()
         {
             if (State == KaijuState.Dead) return;
+            if (cinematic) return; // the defeat cinematic moves the kaiju (CinematicWalk / CinematicFace)
             if (CombatGameManager.BattleOver) { HaltForBattleEnd(); return; }
             if (CombatGameManager.InputBlocked) return; // title / countdown / pause: no new attack is chosen before the fight
             float dt = Time.deltaTime;
