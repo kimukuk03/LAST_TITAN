@@ -6,6 +6,15 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Revision10.unity
+    guid: 19b34d6c4e9d05749ae74be1c449c510
+  - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Revision09.unity
+    guid: d07e581b63678fb4cb6865c542351349
+  - enabled: 1
+    path: Assets/_Project/Scenes/CombatCity_Revision08.unity
+    guid: 686671f3640dac041a395ffa77a287db
+  - enabled: 1
     path: Assets/_Project/Scenes/CombatCity_Revision07.unity
     guid: 4efce8b93f0b0d545b6a9bf95e81b405
   - enabled: 1
@@ -53,4 +62,10 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/_Project/Scenes/CombatCity_Polished.unity
     guid: 011764ea67d8e014dbf5c0986cbe0d9c
+  - enabled: 1
+    path: Assets/_Project/Scenes/KaijuAttackLab_R8.unity
+    guid: 05cef3defe193c9499618b405bdfc993
+  - enabled: 1
+    path: Assets/_Project/Scenes/KaijuAttackLab_R9.unity
+    guid: 9770bae34d2730646a6d5149328ea7ce
   m_configObjects: {}

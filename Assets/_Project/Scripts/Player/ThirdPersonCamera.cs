@@ -60,6 +60,8 @@ namespace CowMeat.Player
 
         /// <summary>Gameplay input gate usable without a camera instance (true if no camera).</summary>
         public static bool GameplayInputActive => !Instance || Instance.InputActive;
+        /// <summary>Optional scene tool (attack lab UI mode): while it returns true the cursor stays free for on-screen buttons.</summary>
+        public static System.Func<bool> ExternalCursorFree;
 
         /// <summary>Adds camera shake (amplitude in meters). Stronger shake replaces weaker.</summary>
         public static void Shake(float amplitude, float duration)
@@ -118,7 +120,7 @@ namespace CowMeat.Player
         {
             // Menus (title / countdown / pause / result) own the cursor; Esc opens the pause menu (CombatGameManager).
             bool missileAim = PlayerRobotController.MissileAiming;
-            if (CombatGameManager.CursorFree || missileAim)
+            if (CombatGameManager.CursorFree || missileAim || (ExternalCursorFree != null && ExternalCursorFree()))
             {
                 // Menus own the cursor; missile aim frees it to pick a weak-point marker (camera holds still).
                 if (Cursor.lockState != CursorLockMode.None) LockCursor(false);

@@ -190,6 +190,21 @@ namespace CowMeat.Player
 
         private bool dead;
         private bool cinematicFrozen;
+        private float exchangeStunUntil;
+
+        /// <summary>Revision09 melee exchange: staggered by the kaiju's first hit - no new attack / dash / skill until it ends.</summary>
+        public bool ExchangeStunned => Time.time < exchangeStunUntil;
+
+        /// <summary>Melee exchange: the kaiju's first hit staggers the robot for <paramref name="seconds"/> (movement input too).</summary>
+        public void ExchangeStun(float seconds)
+        {
+            if (dead || grabbed) return;
+            exchangeStunUntil = Mathf.Max(exchangeStunUntil, Time.time + seconds);
+            hitShoveTimer = Mathf.Max(hitShoveTimer, seconds);
+            meleePhase = MeleePhase.None;
+            meleeBufferTimer = 0f;
+            if (dashing) EndDash();
+        }
 
         /// <summary>
         /// Defeat cinematic: the fallen robot stops simulating (no gravity / Move, controller capsule off so the kaiju can
@@ -393,7 +408,7 @@ namespace CowMeat.Player
             bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || simShift;
             if (shiftPressed) dashBufferTimer = 0.15f;
             else dashBufferTimer -= dt;
-            if (!dashing && shiftHeld && dashBufferTimer > 0f && CanIgnite && !BoostPunchActive && !missileAimActive) StartDash();
+            if (!dashing && shiftHeld && dashBufferTimer > 0f && CanIgnite && !BoostPunchActive && !missileAimActive && !ExchangeStunned) StartDash();
             else if (dashing && (!shiftHeld || Boost <= 0f)) EndDash();
             if (dashing) dashAge += dt;
 
@@ -406,7 +421,7 @@ namespace CowMeat.Player
             UpdateMelee(dt, camYaw);
 
             // --- Cannon ---
-            bool fireHeld = ((mouseActive && Input.GetMouseButton(1)) || simFire) && !BoostPunchActive && !charging;
+            bool fireHeld = ((mouseActive && Input.GetMouseButton(1)) || simFire) && !BoostPunchActive && !charging && !ExchangeStunned;
             fireTimer -= dt; // may go below 0 inside a frame: those rounds are fired with their exact lateness
             if (fireHeld) aimHoldTimer = 0.4f;
             else if (aimHoldTimer > 0f) aimHoldTimer -= dt;
@@ -698,6 +713,9 @@ namespace CowMeat.Player
                 horizontalVelocity = shoveDir.normalized * meleeHitKick;
                 slideTimer = 0.3f;
                 hitShoveTimer = 0.25f;
+                // The kaiju's hit test runs after this robot's Update: move this frame's share of the shove now, so the
+                // body is already moving in the contact frame (one frame of velocity - not a teleport; walls still stop it).
+                if (Time.deltaTime > 0f) cc.Move(horizontalVelocity * Time.deltaTime);
             }
         }
 
@@ -752,6 +770,9 @@ namespace CowMeat.Player
             if (dashing || BoostPunchActive || charging || chargeWindupTimer > 0f) return;
 
             bool canChain = meleePhase == MeleePhase.None || (meleePhase == MeleePhase.Recovery && comboIndex < 2);
+            // Revision09 exchange: staggered = no swing; after landing two hits, no NEW combo for attackerRecovery (the
+            // combo already running may still finish - its finisher never staggers)
+            if (ExchangeStunned || (meleePhase == MeleePhase.None && !MeleeExchange.PlayerMayStartCombo)) canChain = false;
             if (canChain && meleeBufferTimer > 0f)
             {
                 comboIndex = meleePhase == MeleePhase.None ? 0 : comboIndex + 1;
@@ -804,7 +825,16 @@ namespace CowMeat.Player
                 target.ApplyDamage(damage, hitPoint);
                 GainUltimate(damage);
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
-                if (kc) kc.TakeImpact(transform.forward, comboIndex >= 2 ? finisherSway : jabSway, comboIndex >= 2 ? finisherPush : 0f);
+                var ex = MeleeExchange.Instance;
+                if (kc && ex)
+                {
+                    // Revision09: visible reaction on every blow; the exchange decides if the kaiju's attack is interrupted
+                    var re = ex.PlayerMeleeHit();
+                    bool stagger = re == MeleeExchange.Reaction.Stagger || (MeleeExchange.PlayerHasCounter && re != MeleeExchange.Reaction.Armored);
+                    float strength = (comboIndex >= 2 ? 1.4f : 1f) * (re == MeleeExchange.Reaction.Heavy ? 1.5f : 1f);
+                    kc.MeleeReaction(transform.forward, hitPoint, strength, stagger, ex.firstHitStun);
+                }
+                else if (kc) kc.TakeImpact(transform.forward, comboIndex >= 2 ? finisherSway : jabSway, comboIndex >= 2 ? finisherPush : 0f);
                 if (!hitSomething) // one impact effect per swing
                 {
                     bool finisher = comboIndex >= 2;
@@ -949,6 +979,15 @@ namespace CowMeat.Player
         /// Thrown into a building fast enough, it damages the building at the contact (once per building per knockback)
         /// and takes a little damage itself. Afterwards: knockbackRecoveryInvuln seconds of invulnerability.
         /// </summary>
+        /// <summary>Knockback with its own drag and building-impact scale (Revision09 body slam: a long, heavy throw).</summary>
+        public void ApplyKnockback(Vector3 velocity, float stunSeconds, float damping, float buildingScale)
+        {
+            ApplyKnockback(velocity, stunSeconds);
+            if (!knockedBack) return;
+            knockDampNow = damping;
+            knockBuildingScale = buildingScale;
+        }
+
         public void ApplyKnockback(Vector3 velocity, float stunSeconds)
         {
             if (!cc) return;
@@ -967,6 +1006,7 @@ namespace CowMeat.Player
             knockSelfDealt = 0f;
             knockBuildingScale = 1f;
             knockFromGrab = false;
+            knockHeavy = false;
             horizontalVelocity = Vector3.zero;
             slideTimer = 0f;
             dashing = false;  // boost cut: thrown robots do not fly / hover (gauge only regenerates)
@@ -981,11 +1021,70 @@ namespace CowMeat.Player
                 var flat = knockVel.sqrMagnitude > 1e-3f ? knockVel.normalized : -transform.forward;
                 rig.KnockbackHit(transform.position + Vector3.up * 30f - flat * 20f); // hit from where it came
             }
+            // Same as the melee shove: this frame's share of the throw right away (kaiju hits are tested after our Update).
+            if (Time.deltaTime > 0f && cc.enabled) cc.Move(knockVel * Time.deltaTime);
+        }
+
+        private TrailRenderer throwStreak;
+
+        [Header("Heavy knockback flight (Revision11)")]
+        [Tooltip("Heavy throws (kaiju body slam / grab throw in Revision11): the flight ends only on landing (ground contact " +
+                 "and slowed down) or against a building - never on a timer in the air. Safety cap (s) for stuck cases.")]
+        public float heavyKnockMaxTime = 7f;
+        [Tooltip("Heavy throws: beyond this horizontal distance (m) from the launch point, or with no street below, the " +
+                 "flight brakes hard so the robot never leaves the map.")]
+        public float heavyKnockMaxTravel = 280f;
+        [Tooltip("Heavy throws: loose props up to this size (m) are knocked away instead of stopping the flight.")]
+        public float heavyKnockPropSize = 12f;
+
+        private bool knockHeavy;
+        private float knockMaxTravel;
+        private Vector3 knockStart;
+        private readonly HashSet<Object> knockSelfHit = new HashSet<Object>();
+        /// <summary>Current knockback flight velocity (horizontal, m/s; pose layer / lab readout).</summary>
+        public Vector3 KnockVelocity => knockVel;
+        /// <summary>The current knockback is a Revision11 heavy throw (flight pose, ends on landing / impact).</summary>
+        public bool IsHeavyKnock => knockedBack && knockHeavy;
+        /// <summary>Lab readouts: peak speed of the last knockback flight, speed into the last building, building impacts.</summary>
+        public float KnockPeakSpeed { get; private set; }
+        public float LastKnockImpactSpeed { get; private set; }
+        public int KnockBuildingImpacts { get; private set; }
+
+        /// <summary>
+        /// Revision11: turns the knockback just applied into a heavy flight (after ApplyKnockback / ThrowFromGrab): no
+        /// timer end in the air, props swept aside, building impacts at most once each (city + self damage), map-safe.
+        /// </summary>
+        public void MarkHeavyFlight(float maxTravel = -1f)
+        {
+            if (!knockedBack) return;
+            knockHeavy = true;
+            knockMaxTravel = maxTravel > 0f ? maxTravel : heavyKnockMaxTravel;
+            knockStart = transform.position;
+            knockSelfHit.Clear();
+            KnockPeakSpeed = knockVel.magnitude;
+            LastKnockImpactSpeed = 0f;
+            KnockBuildingImpacts = 0;
         }
 
         private void UpdateKnockback(float dt)
         {
             knockAge += dt;
+            if (knockHeavy)
+            {
+                KnockPeakSpeed = Mathf.Max(KnockPeakSpeed, knockVel.magnitude);
+                // map safety: past the travel limit or over no street, the flight brakes hard (it then lands normally)
+                var flat = transform.position - knockStart;
+                flat.y = 0f;
+                bool noGround = Time.frameCount % 4 == 0 && !Physics.Raycast(new Vector3(transform.position.x, 500f, transform.position.z), Vector3.down, 1000f, 1 << CombatLayers.Ground, QueryTriggerInteraction.Ignore);
+                if (flat.magnitude > knockMaxTravel || noGround) knockVel *= Mathf.Exp(-8f * dt);
+            }
+            // Revision08: thrown by the kaiju's grab - a speed streak along the flight (Revision11: every heavy throw)
+            if ((knockFromGrab || knockHeavy) && CowMeat.Kaiju.KaijuAttackFX.Enhanced)
+            {
+                if (!throwStreak) throwStreak = CowMeat.Kaiju.KaijuAttackFX.Trail(transform, "ThrowStreak", Vector3.up * 28f, 26f, 0.35f, new Color(1f, 0.8f, 0.55f), new Color(0.5f, 0.45f, 0.4f));
+                CowMeat.Kaiju.KaijuAttackFX.SetEmitting(throwStreak, knockVel.magnitude > 15f);
+            }
+            else if (throwStreak && throwStreak.emitting) throwStreak.emitting = false;
             knockTimer -= dt;
 
             // Drag (air / sliding) + extra ground friction; gravity on the vertical part.
@@ -1004,6 +1103,7 @@ namespace CowMeat.Player
                 var flags = cc.Move(step);
                 if ((flags & CollisionFlags.Sides) != 0 && sideHitCollider)
                 {
+                    if (SmashProp(sideHitCollider)) continue; // a street light / sign does not stop a thrown titan
                     KnockbackImpact();
                     break;
                 }
@@ -1018,8 +1118,29 @@ namespace CowMeat.Player
             airTime = 0f;
 
             bool landed = cc.isGrounded && knockVel.magnitude < 6f;
-            if ((knockTimer <= 0f && landed) || knockAge > knockTimer + 3f || (dead && knockVel.magnitude < 2f))
+            // Revision11 heavy flight: only landing (or the long safety cap) ends it - never a timer while airborne
+            float maxAge = knockHeavy ? heavyKnockMaxTime : knockTimer + 3f;
+            if ((knockTimer <= 0f && landed) || knockAge > maxAge || (dead && knockVel.magnitude < 2f))
                 EndKnockback();
+        }
+
+        /// <summary>
+        /// Heavy throws only (body slam / grab, building scale >= 1): a small loose prop (not a building, not the kaiju,
+        /// a few metres across) is knocked away - removed with a puff of dust and chips - and the flight carries on.
+        /// </summary>
+        private bool SmashProp(Collider c)
+        {
+            if (knockBuildingScale < 1f || !c || knockVel.magnitude < knockbackImpactMinSpeed) return false;
+            if (c.GetComponentInParent<IDamageable>() != null || c.gameObject.layer == CombatLayers.Kaiju || c.gameObject.layer == CombatLayers.Ground) return false;
+            var b = c.bounds;
+            float maxProp = knockHeavy ? heavyKnockPropSize : 8f;
+            if (b.size.x > maxProp || b.size.z > maxProp) return false;
+            var dm = DebrisManager.Instance;
+            dm.EmitDust(b.center, 4f, 4);
+            dm.EmitChips(b.center, b.extents, 8);
+            CombatFX.Play(CombatFX.Sfx.Crash, b.center, 0.5f, 1.3f);
+            c.gameObject.SetActive(false);
+            return true;
         }
 
         /// <summary>Thrown into something solid: building damage proportional to the impact speed, FX, small bounce.</summary>
@@ -1036,7 +1157,13 @@ namespace CowMeat.Player
             {
                 var p = sideHitPoint;
                 float dmg = knockbackImpactDamage * into * knockBuildingScale;
-                DestructionUtility.Explode(p, 7f + into * 0.08f, dmg, 10f, CombatLayers.WorldMask, knockHits);
+                if (knockBuildingScale >= 1f)
+                {
+                    // Revision09 heavy throws (body slam / grab): the wall, columns and sections at the contact break open
+                    using (Building.Local(9f + into * 0.08f, 6f + into * 0.06f, -n))
+                        DestructionUtility.Explode(p, 7f + into * 0.1f, dmg, 14f, CombatLayers.WorldMask, knockHits, false, -n * 14f + Vector3.up * 4f);
+                }
+                else DestructionUtility.Explode(p, 7f + into * 0.08f, dmg, 10f, CombatLayers.WorldMask, knockHits);
                 var dm = DebrisManager.Instance;
                 dm.EmitDust(p + n * 3f, 6f, 14);
                 dm.EmitChips(p, Vector3.one * 4f, 14);
@@ -1045,7 +1172,18 @@ namespace CowMeat.Player
                 CombatFX.Play(CombatFX.Sfx.Crumble, p, 0.9f, Random.Range(0.9f, 1.05f));
                 CombatFX.Flash(p, new Color(1f, 0.8f, 0.6f), 4f, 40f, 0.1f);
                 ThirdPersonCamera.Shake(Mathf.Clamp(into * 0.035f, 0.8f, 2.2f), 0.35f);
-                float self = Mathf.Min(into * knockbackSelfDamage, knockSelfCap - knockSelfDealt);
+                if (CowMeat.Kaiju.KaijuAttackFX.Enhanced) CowMeat.Kaiju.KaijuAttackFX.BuildingImpact(p, n, into / 45f);
+                // Revision11 heavy flight: one building = one impact's worth of self damage (no repeats while sliding on it)
+                Object key = null;
+                if (knockHeavy)
+                {
+                    var hb = sideHitCollider.GetComponentInParent<Building>();
+                    if (hb) key = hb;
+                    else { var hs = sideHitCollider.GetComponentInParent<DestructibleStructure>(); if (hs) key = hs; }
+                }
+                bool firstOnThis = !knockHeavy || !key || knockSelfHit.Add(key);
+                if (knockHeavy) { LastKnockImpactSpeed = into; if (firstOnThis) KnockBuildingImpacts++; }
+                float self = firstOnThis ? Mathf.Min(into * knockbackSelfDamage, knockSelfCap - knockSelfDealt) : 0f;
                 if (!dead && self > 0f) { knockSelfDealt += self; Health.ApplyDamage(self, p); }
             }
             // The wall absorbs most of the throw: slide along it a little, small bounce off it.

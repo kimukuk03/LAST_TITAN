@@ -58,6 +58,20 @@ namespace CowMeat.Player
         [Tooltip("Uppercut arm at the hit frame: angle from straight down toward forward / up (180 = straight up).")]
         [Range(120f, 175f)] public float uppercutArmRaise = 158f;
 
+        [Header("Q ignition stance (Revision11)")]
+        [Tooltip("Torso coil during the Q ignition: yaw (right shoulder back, deg), extra forward lean (deg).")]
+        public float igniteTorsoYaw = -22f, igniteTorsoLean = 16f;
+        [Tooltip("Ignition: the pelvis sinks this far (m) with the knees bending, feet braced wide (rear foot back).")]
+        public float ignitePelvisDrop = 4.5f, igniteKneeBend = 26f;
+        [Tooltip("Ignition tremble (deg) at full pressure.")]
+        public float igniteTremble = 1.2f;
+
+        [Header("Heavy knockback flight (Revision11)")]
+        [Tooltip("Thrown hard (body slam / grab throw): the torso snaps toward the flight direction, legs trail (deg at full speed).")]
+        public float knockTorsoLean = 26f, knockLegTrail = 30f;
+        [Tooltip("Flight speed (m/s) at which the flight pose is full.")]
+        public float knockPoseSpeed = 90f;
+
         [Header("Boost inertia (spring on the bones, no physics)")]
         public bool boostInertia = true;
         [Tooltip("Deg of arm swing per m/s^2 of the robot's acceleration (opposite to it).")]
@@ -70,6 +84,23 @@ namespace CowMeat.Player
         [Range(0.1f, 1f)] public float inertiaDamping = 0.42f;
         [Tooltip("Inertia outside the boost (walking): small, the clip owns the arms there.")]
         [Range(0f, 1f)] public float inertiaWalkFactor = 0.15f;
+
+        [Header("Dash / flight body (Revision09)")]
+        [Tooltip("Body lean into the boost direction (also the air pose below).")]
+        public bool dashBodyPose = false;
+        [Tooltip("Torso pitch at full forward / backward boost speed (deg, + = forward).")]
+        public float dashLeanForward = 16f, dashLeanBack = 9f;
+        [Tooltip("Torso roll toward a sideways boost (deg).")]
+        public float dashLeanSide = 12f;
+        [Tooltip("Speed at which the lean is full (m/s, the dash speed).")]
+        public float dashLeanSpeed = 110f;
+        [Tooltip("Ground dash: extra knee bend (deg).")]
+        public float dashKneeBend = 14f;
+        [Tooltip("In the air: thighs forward / knees bent (deg) - never dangling straight.")]
+        public float airThighForward = 18f, airKneeBend = 34f;
+        [Tooltip("In the air: arms out to the sides and back (thrust pose) - shoulder-out / back angles (deg) and weight.")]
+        public float airArmOut = 30f, airArmBack = 24f;
+        [Range(0f, 1f)] public float airArmWeight = 0.75f;
 
         [Header("Legs")]
         public bool legPose = true;
@@ -99,7 +130,18 @@ namespace CowMeat.Player
         private float legLenL, legLenR, thighLen, shinLen;
 
         // layer weights (smoothed)
-        private float wIdle, wFire, wCharge, wStrike, wAttack, wHit, wStance, wBoostLeg, wUpLeg, wInertia;
+        private float wIdle, wFire, wCharge, wStrike, wAttack, wHit, wStance, wBoostLeg, wUpLeg, wInertia, wAir, wDash;
+        private Vector3 localVel;
+        private float lastYaw, yawRate;
+        [Tooltip("Bank into turns while boosting: deg of roll per deg/s of turn rate (max dashLeanSide).")]
+        public float dashBankPerTurn = 0.06f;
+
+        /// <summary>Extra torso roll (deg, about the robot's forward axis) the rig adds to its aim layer.</summary>
+        public float TorsoRoll { get; private set; }
+        /// <summary>Extra torso yaw (deg, about world up) the rig adds to its aim layer (Revision11 Q ignition coil).</summary>
+        public float TorsoYaw { get; private set; }
+        private float wIgnite, wKnock;
+        private Vector3 knockLocalDir;
         // clip swing low-pass (per arm: sagittal angle, elbow bend)
         private float meanSagL, meanSagR, meanBendL, meanBendR;
         private bool meansInit;
@@ -205,6 +247,8 @@ namespace CowMeat.Player
             strikeT = -1f;
             wIdle = wFire = wCharge = wStrike = wStance = wBoostLeg = wUpLeg = wInertia = 0f;
             TorsoPitch = 0f;
+            TorsoYaw = 0f;
+            wIgnite = wKnock = 0f;
             twitch = Mathf.MoveTowards(twitch, 0f, dt * 2.5f);
             float b = Mathf.Clamp01(cinematicKneeBuckle);
             if (b <= 0.001f && twitch <= 0.001f) return;
@@ -255,9 +299,11 @@ namespace CowMeat.Player
             bool dashing = hasCtrl && ctrl.IsDashing;
             float speed = rig.HorizontalSpeed;
 
-            wHit = Approach(wHit, hit ? 1f : 0f, hit ? 14f : 4f, dt);
+            // A hit owns the body from its first frame (no ramp: a ramp kept the arms posed for ~70 ms after the contact).
+            wHit = hit ? 1f : Approach(wHit, 0f, 4f, dt);
             wStrike = Approach(wStrike, strikeOn ? 1f : 0f, strikeOn ? 30f : 3.4f, dt);
-            wCharge = Approach(wCharge, qHold ? 1f : 0f, qHold ? 9f : (strike ? 30f : 5f), dt);
+            // Q contact strike: the strike clip takes over from the charge pose at once (they meet in the coiled torso).
+            wCharge = Approach(wCharge, qHold ? 1f : 0f, qHold ? 9f : (strike || attackClip ? 30f : 5f), dt);
             wAttack = Approach(wAttack, attackClip ? 1f : 0f, attackClip ? 22f : 5f, dt);
             wFire = Approach(wFire, fire ? 1f : 0f, fire ? 7f : 3.5f, dt);
             wIdle = Approach(wIdle, airborne ? 0.55f : 1f, 3f, dt);
@@ -266,9 +312,25 @@ namespace CowMeat.Player
             bool standing = !airborne && !dashing && !hit && !qHold && rig.IsGrounded;
             float stand = standing ? 1f - Mathf.Clamp01((speed - 1.5f) / 7f) : 0f;
             if (rig.KickActive) stand = 0f; // the kick clip owns its legs
-            wStance = Approach(wStance, stand, 4f, dt);
+            wStance = Approach(wStance, stand, hit ? 14f : 4f, dt);
             wBoostLeg = Approach(wBoostLeg, dashing ? (airborne ? 0.6f : 1f) : 0f, 6f, dt);
-            float upLeg = strikeOn ? 1f : qHold ? 0.35f : 0f;
+            // Revision11 Q ignition: coiled, low, braced stance (ramps with the pressure, snaps out on the launch)
+            float ign = hasCtrl ? ctrl.QIgnition01 : 0f;
+            bool igniting = ign > 0f && !hit;
+            wIgnite = igniting ? Mathf.Max(wIgnite, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(ign * 2.2f))) : Approach(wIgnite, 0f, 7f, dt);
+            // heavy knockback flight pose: torso toward the travel, legs trailing
+            bool heavy = hasCtrl && ctrl.IsKnockedBack && ctrl.IsHeavyKnock && !ctrl.IsDead;
+            if (heavy)
+            {
+                var kv = ctrl.KnockVelocity;
+                kv.y = 0f;
+                float k = Mathf.Clamp01(kv.magnitude / Mathf.Max(1f, knockPoseSpeed));
+                if (kv.sqrMagnitude > 1f) knockLocalDir = transform.InverseTransformDirection(kv.normalized);
+                wKnock = Approach(wKnock, k, 18f, dt);
+            }
+            else wKnock = Approach(wKnock, 0f, 3f, dt);
+
+            float upLeg = strikeOn ? 1f : igniting ? 1f : qHold ? 0.35f : 0f;
             wUpLeg = Approach(wUpLeg, upLeg, strikeOn ? 14f : 3f, dt);
 
             bool boosting = dashing || (hasCtrl && ctrl.IsSliding);
@@ -276,6 +338,33 @@ namespace CowMeat.Player
             wInertia = Approach(wInertia, boostInertia ? (boosting ? 1f : inertiaWalkFactor) : 0f, boosting ? 40f : 2f, dt);
 
             TorsoPitch = (chargeTorsoLean * wCharge + strikeTorsoLean * wStrike) * (1f - wHit) - sPitch * 0.12f * wInertia;
+            TorsoRoll = 0f;
+            if (dashBodyPose)
+            {
+                // Revision09: lean into the boost (ground dash) / the flight direction (air), faded under attacks and hits
+                bool flying = airborne && !hit && !qHold && !strike && !ult;
+                wAir = Approach(wAir, flying ? 1f : 0f, flying ? 5f : 8f, dt);
+                bool dashLean = (dashing || (hasCtrl && ctrl.IsSliding)) && !hit && !qHold && !ult;
+                wDash = Approach(wDash, dashLean || flying ? 1f : 0f, 6f, dt);
+                float k = wDash * (1f - wAttack);
+                float fz = Mathf.Clamp(localVel.z / Mathf.Max(1f, dashLeanSpeed), -1f, 1f);
+                float fx = Mathf.Clamp(localVel.x / Mathf.Max(1f, dashLeanSpeed), -1f, 1f);
+                TorsoPitch += (fz >= 0f ? fz * dashLeanForward : fz * dashLeanBack) * k;
+                // negative roll about forward tilts the top toward +x (robot right): strafing / turning boosts lean into the move
+                float bank = Mathf.Clamp(yawRate * dashBankPerTurn, -dashLeanSide, dashLeanSide);
+                TorsoRoll = Mathf.Clamp(-fx * dashLeanSide - bank, -dashLeanSide * 1.3f, dashLeanSide * 1.3f) * k;
+            }
+            else wAir = wDash = 0f;
+
+            // Revision11: ignition coil (yaw + lean + pressure tremble) and the heavy-flight body lean
+            float tremble = wIgnite > 0.01f ? (Mathf.PerlinNoise(Time.time * 30f, 0.3f) - 0.5f) * 2f * igniteTremble * Mathf.Clamp01(ign) : 0f;
+            TorsoYaw = igniteTorsoYaw * wIgnite;
+            TorsoPitch += (igniteTorsoLean + tremble) * wIgnite;
+            if (wKnock > 0.001f)
+            {
+                TorsoPitch += knockLocalDir.z * knockTorsoLean * wKnock;
+                TorsoRoll += -knockLocalDir.x * knockTorsoLean * 0.7f * wKnock;
+            }
         }
 
         // ================================================================== boost inertia
@@ -293,6 +382,10 @@ namespace CowMeat.Player
             var acc = (velSmooth - lastVel) / dt;
             lastVel = velSmooth;
             var lv = transform.InverseTransformDirection(velSmooth);
+            localVel = lv;
+            float yaw = transform.eulerAngles.y;
+            yawRate = Mathf.Lerp(yawRate, Mathf.DeltaAngle(lastYaw, yaw) / dt, 1f - Mathf.Exp(-10f * dt));
+            lastYaw = yaw;
             var la = transform.InverseTransformDirection(acc);
             float boost = Mathf.Clamp01(wInertia);
             // accelerating forward / moving forward -> arms trail back (+); braking -> they swing forward (-)
@@ -398,6 +491,15 @@ namespace CowMeat.Player
                 u = Vector3.Slerp(u, iu, wI);
                 f = Vector3.Slerp(f, ifo, wI);
             }
+            // 7b. flight (Revision09): arms out to the sides and back, thrust pose
+            float wA = wAir * airArmWeight * (1f - lowSup) * (1f - wFire);
+            if (wA > 0.001f)
+            {
+                var au = Dir(airArmOut, -airArmBack, side);
+                var af = Flex(au, 12f);
+                u = Vector3.Slerp(u, au, wA);
+                f = Vector3.Slerp(f, af, wA);
+            }
             // 6. minigun: armpits open, forearms on the cross-hair point
             float wF = wFire * (1f - lowSup);
             if (wF > 0.001f && ctrl)
@@ -472,7 +574,9 @@ namespace CowMeat.Player
         private void ApplyLegs(float dt)
         {
             float ws = wStance, wb = wBoostLeg, wu = wUpLeg;
-            if (ws <= 0.001f && wb <= 0.001f && wu <= 0.001f) return;
+            float wa = wAir * (1f - wHit);
+            float wi = wIgnite, wk = wKnock;
+            if (ws <= 0.001f && wb <= 0.001f && wu <= 0.001f && wa <= 0.001f && wi <= 0.001f && wk <= 0.001f) return;
             pelvisPos.Begin();
             thL.Begin(); thR.Begin(); shL.Begin(); shR.Begin(); ftL.Begin(); ftR.Begin();
 
@@ -493,10 +597,11 @@ namespace CowMeat.Player
 
                 // pelvis drop so the knees keep a soft bend - at least kneeBend, and most of the clip's own bend (the
                 // wider stance would otherwise straighten them); never raises the clip's pelvis
-                float bendL = Mathf.Max(kneeBend, KneeAngle(thighL, shinL, footL) * 0.9f) + 14f * wu;
-                float bendR = Mathf.Max(kneeBend, KneeAngle(thighR, shinR, footR) * 0.9f) + 14f * wu;
+                float bendL = Mathf.Max(kneeBend, KneeAngle(thighL, shinL, footL) * 0.9f) + 14f * wu + igniteKneeBend * wi;
+                float bendR = Mathf.Max(kneeBend, KneeAngle(thighR, shinR, footR) * 0.9f) + 14f * wu + igniteKneeBend * wi;
                 float d = Mathf.Max(Drop(thighL.position, tL, LegReach(bendL)), Drop(thighR.position, tR, LegReach(bendR)));
-                d = Mathf.Clamp(d, 0f, maxPelvisDrop) * ik;
+                // Revision11 ignition: the body sinks onto bent knees (feet stay planted through the IK below)
+                d = Mathf.Clamp(d, 0f, maxPelvisDrop + ignitePelvisDrop * wi) * ik;
                 if (d > 1e-3f) pelvisPos.Apply(-up * d);
 
                 TwoBoneIK.Solve(thighL, shinL, footL, tL, 1f, hipOutwardRotation * ws);   // left: + = knee out
@@ -508,8 +613,31 @@ namespace CowMeat.Player
             {
                 thighL.rotation = Quaternion.AngleAxis(-boostLegSpread * wb, fwd) * thighL.rotation;
                 thighR.rotation = Quaternion.AngleAxis(boostLegSpread * wb, fwd) * thighR.rotation;
-                shinL.rotation = Quaternion.AngleAxis(8f * wb, right) * shinL.rotation;
-                shinR.rotation = Quaternion.AngleAxis(8f * wb, right) * shinR.rotation;
+                float knee = dashBodyPose ? dashKneeBend : 8f;
+                shinL.rotation = Quaternion.AngleAxis(knee * wb, right) * shinL.rotation;
+                shinR.rotation = Quaternion.AngleAxis(knee * wb, right) * shinR.rotation;
+            }
+
+            // --- Revision09 flight pose: thighs forward, knees bent (no straight dangling legs); no foot IK in the air.
+            // The legs also trail a little against the travel (the inertia spring).
+            if (wa > 0.001f)
+            {
+                float trail = Mathf.Clamp(sPitch * 0.5f, -12f, 12f);
+                thighL.rotation = Quaternion.AngleAxis((-airThighForward + trail) * wa, right) * thighL.rotation;
+                thighR.rotation = Quaternion.AngleAxis((-airThighForward * 0.6f + trail) * wa, right) * thighR.rotation; // a little staggered
+                shinL.rotation = Quaternion.AngleAxis(airKneeBend * wa, right) * shinL.rotation;
+                shinR.rotation = Quaternion.AngleAxis(airKneeBend * 1.2f * wa, right) * shinR.rotation;
+            }
+
+            // --- Revision11 heavy flight: legs trail against the travel, knees bent (thrown, not standing)
+            if (wk > 0.001f)
+            {
+                float trailK = knockLocalDir.z * knockLegTrail * wk; // thrown backward (z < 0) -> legs swing forward (negative)
+                float sideK = knockLocalDir.x * knockLegTrail * 0.5f * wk;
+                thighL.rotation = Quaternion.AngleAxis(trailK, right) * Quaternion.AngleAxis(sideK, fwd) * thighL.rotation;
+                thighR.rotation = Quaternion.AngleAxis(trailK * 0.8f, right) * Quaternion.AngleAxis(sideK, fwd) * thighR.rotation;
+                shinL.rotation = Quaternion.AngleAxis(22f * wk, right) * shinL.rotation;
+                shinR.rotation = Quaternion.AngleAxis(30f * wk, right) * shinR.rotation;
             }
 
             // --- feet: back to their animated world orientation (soles flat), toes turned out

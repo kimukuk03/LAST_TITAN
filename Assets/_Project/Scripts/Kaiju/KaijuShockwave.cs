@@ -22,6 +22,8 @@ namespace CowMeat.Kaiju
             public Color color;
             public float lineWidth, lineHeight;
             public bool dust;
+            /// <summary>Revision08: extra additive glow line this many times wider (0 = none).</summary>
+            public float glow;
         }
 
         private Settings s;
@@ -29,7 +31,7 @@ namespace CowMeat.Kaiju
         private Vector3 center;
         private float radius, prevRadius, nextCity, nextDust;
         private bool playerDone;
-        private LineRenderer line;
+        private LineRenderer line, glowLine;
         private readonly HashSet<CowMeat.City.IDamageable> cityHits = new HashSet<CowMeat.City.IDamageable>();
         private const int Segments = 72;
         private static Material lineMat;
@@ -57,6 +59,18 @@ namespace CowMeat.Kaiju
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             line.receiveShadows = false;
             line.numCornerVertices = 2;
+            if (s.glow > 0f)
+            {
+                var g = new GameObject("Glow");
+                g.transform.SetParent(transform, false);
+                glowLine = g.AddComponent<LineRenderer>();
+                glowLine.sharedMaterial = KaijuAttackFX.Additive;
+                glowLine.loop = true;
+                glowLine.useWorldSpace = true;
+                glowLine.positionCount = Segments;
+                glowLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                glowLine.receiveShadows = false;
+            }
             UpdateLine(0f);
         }
 
@@ -87,6 +101,15 @@ namespace CowMeat.Kaiju
                 float a = i * Mathf.PI * 2f / Segments;
                 line.SetPosition(i, center + new Vector3(Mathf.Cos(a) * radius, s.lineHeight, Mathf.Sin(a) * radius));
             }
+            if (glowLine)
+            {
+                // bright additive halo around the ring (readable over the city at any distance)
+                var g = Color.Lerp(s.color, Color.white, 0.25f) * (1f - life);
+                g.a = 1f - life;
+                glowLine.startColor = glowLine.endColor = g;
+                glowLine.widthMultiplier = line.widthMultiplier * s.glow;
+                for (int i = 0; i < Segments; i++) glowLine.SetPosition(i, line.GetPosition(i));
+            }
         }
 
         private void TryHitPlayer()
@@ -107,6 +130,7 @@ namespace CowMeat.Kaiju
             outDir = outDir.sqrMagnitude > 1e-3f ? outDir.normalized : Vector3.forward;
             var point = p + Vector3.up * 3f;
             target.ApplyDamage(s.damage, point);
+            if (owner) owner.ReportContact(point);
             CombatFX.Hit(point, new Color(1f, 0.6f, 0.25f), 1.4f, CombatFX.Sfx.Heavy);
             var robot = target.GetComponent<CowMeat.Player.PlayerRobotController>();
             if (robot && s.stun > 0f)

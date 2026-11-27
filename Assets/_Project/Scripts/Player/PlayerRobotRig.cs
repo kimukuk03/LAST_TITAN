@@ -22,6 +22,11 @@ namespace CowMeat.Player
         public float punchImpact = 0.53f;
         public float kickImpact = 0.5f;
         public string punchClip = "c1PunchRight", kickClip = "c1KickRight";
+        [Tooltip("Q contact strike (Revision08): the X ultimate's strike clip (punchClip) entered at the end of its coil (s, " +
+                 "clip time) so the booster thrust flows straight into the swing - the clip's own wind-up is skipped.")]
+        public float qStrikeEntry = 0.36f;
+        [Tooltip("Clip time (s) where the fist is fully out (measured: fist furthest forward 0.62-0.80 s).")]
+        public float qStrikeImpact = 0.62f;
         [Tooltip("Ground speed (m/s at this model scale) of the walk / backward-walk clips, for playback speed.")]
         public float walkGroundSpeed = 40f;
         public float backGroundSpeed = 24f;
@@ -51,6 +56,7 @@ namespace CowMeat.Player
         private float upT = -1f, upImpact = 0.3f;
         private static readonly int HitFrontStateId = Animator.StringToHash("HitFront");
         private static readonly int HitBackStateId = Animator.StringToHash("HitBack");
+        private static readonly int PunchRStateId = Animator.StringToHash("PunchR");
         private static readonly int DeathFallStateId = Animator.StringToHash("DeathFall");
         private static readonly int DeathPoseStateId = Animator.StringToHash("DeathPose");
         private TitanPoseLayer pose;
@@ -190,7 +196,7 @@ namespace CowMeat.Player
         public void MeleeHit(Vector3 fromWorldPoint)
         {
             Flinch(fromWorldPoint);
-            flinch = 1.9f;
+            flinch = 2.4f; // ~17 deg torso jolt in this very frame (the clip's own reaction peaks 0.12 s in)
             PlayHitNow(fromWorldPoint);
         }
 
@@ -205,7 +211,8 @@ namespace CowMeat.Player
             animator.ResetTrigger(HitBackId);
             if (airborne) return; // the air clips stay; the procedural flinch shows the hit
             // Very short blend, clip entered slightly past its first frame: the recoil reads at once.
-            animator.CrossFadeInFixedTime(local.z >= 0f ? HitFrontStateId : HitBackStateId, 0.03f, 0, 0.04f);
+            // Entered 0.06 s into the clip (already leaning away) with a 0.02 s blend: visible in the hit frame itself.
+            animator.CrossFadeInFixedTime(local.z >= 0f ? HitFrontStateId : HitBackStateId, 0.02f, 0, 0.06f);
             forcedHitUntil = Time.time + 0.35f;
             attackUntil = 0f;
         }
@@ -270,6 +277,26 @@ namespace CowMeat.Player
         }
 
         public void SetAim(Vector3 worldPoint) { hasAim = true; aimPoint = worldPoint; }
+
+        /// <summary>
+        /// Q contact strike (Revision08): the X ultimate's strike motion (c1PunchRight: coiled torso, fist driving out)
+        /// cut in at the end of its coil - no wind-up of its own and no extra dash, the booster thrust already carries the
+        /// robot - timed so the fist is fully out <paramref name="impactIn"/> s from now.
+        /// </summary>
+        public void ContactStrike(float impactIn)
+        {
+            if (!animator || collapsing || !animator.isInitialized) return;
+            float spd = Mathf.Max(0.05f, qStrikeImpact - qStrikeEntry) / Mathf.Max(0.05f, impactIn);
+            animator.SetFloat(AttackSpeedId, spd);
+            animator.ResetTrigger(PunchRId);
+            animator.ResetTrigger(PunchLId);
+            animator.ResetTrigger(KickId);
+            animator.ResetTrigger(HitFrontId);
+            animator.ResetTrigger(HitBackId);
+            animator.CrossFadeInFixedTime(PunchRStateId, 0.05f, 0, qStrikeEntry);
+            lastCombo = 0;
+            attackUntil = Time.time + Mathf.Max(0.1f, punchLen - qStrikeEntry) / spd;
+        }
 
         /// <summary>
         /// Booster uppercut (Q): the punch clip plus a procedural right-arm swing - fist drops low and back during the
@@ -436,7 +463,9 @@ namespace CowMeat.Player
             flinch = Mathf.MoveTowards(flinch, 0f, dt * 5f);
             var flinchRot = Quaternion.AngleAxis(flinch * 7f, transform.TransformDirection(flinchAxis));
             float poseLean = pose ? pose.TorsoPitch : 0f; // Revision07: Q lean in / strike lean back / boost sway
-            if (aimAdd.Valid) aimAdd.Apply(flinchRot * Quaternion.AngleAxis(aimPitch - recoil * 4f + poseLean, transform.right));
+            float poseRoll = pose ? pose.TorsoRoll : 0f;  // Revision09: lean into sideways boosts
+            float poseYaw = pose ? pose.TorsoYaw : 0f;    // Revision11: Q ignition coil
+            if (aimAdd.Valid) aimAdd.Apply(flinchRot * Quaternion.AngleAxis(poseYaw, Vector3.up) * Quaternion.AngleAxis(poseRoll, transform.forward) * Quaternion.AngleAxis(aimPitch - recoil * 4f + poseLean, transform.right));
             ApplyArmRecoil(dt);
         }
 

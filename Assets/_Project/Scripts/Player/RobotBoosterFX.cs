@@ -106,12 +106,26 @@ namespace CowMeat.Player
             if (ghosts == null && model) BuildGhosts();
             float dt = Time.deltaTime;
             bool alive = !ctrl.IsDead;
-            bool dashing = (ctrl.IsDashing || ctrl.IsBoostPunching) && alive; // booster punch = full thrust
+            // Revision11 Q ignition: pressure builds in the nozzles (mint / white, rising) before the launch blast
+            float ign = alive ? ctrl.QIgnition01 : 0f;
+            bool igniting = ign > 0f;
+            bool dashing = (ctrl.IsDashing || (ctrl.IsBoostPunching && !igniting)) && alive; // booster punch = full thrust
             bool hovering = ctrl.IsHovering && alive;
-            bool boosting = dashing || hovering;
-            float target = dashing ? 1f : hovering ? 0.85f : ctrl.IsSliding ? 0.35f : 0f;
+            bool boosting = dashing || hovering || igniting;
+            float target = dashing ? 1f : hovering ? 0.85f : igniting ? Mathf.Lerp(0.15f, 0.95f, ign * ign) : ctrl.IsSliding ? 0.35f : 0f;
+            mintMix = Mathf.MoveTowards(mintMix, igniting ? 0.35f + 0.65f * ign : (ctrl.QLaunchAge < 0.4f ? 0.6f : 0f), dt * 4f);
 
-            if (boosting && !wasBoosting) // ignition burst
+            if (alive && ctrl.QLaunchAge < 0.001f + dt && !launchBlastDone) // Revision11 Q launch: much harder than a Shift ignition
+            {
+                launchBlastDone = true;
+                intensity = 2.4f;
+                downBlend = 0f;
+                Emit(44, 2.4f);
+                nextGhost = 0f;
+            }
+            if (ctrl.QLaunchAge > 0.1f) launchBlastDone = false;
+
+            if (boosting && !wasBoosting && !igniting) // ignition burst
             {
                 intensity = 1.4f;
                 downBlend = hovering && !dashing ? 0.8f : 0f;
@@ -138,6 +152,7 @@ namespace CowMeat.Player
                 glow.enabled = true;
                 glow.transform.position = (nozzles[0].position + nozzles[1].position) * 0.5f + JetDir(nozzles[0]) * 4f;
                 glow.intensity = 4f * power * Random.Range(0.85f, 1.15f);
+                glow.color = Color.Lerp(Color.Lerp(coreColor, flameColor, 0.4f), Mint, mintMix);
             }
             else glow.enabled = false;
 
@@ -158,8 +173,16 @@ namespace CowMeat.Player
             UpdateGhosts(dt);
         }
 
+        private float mintMix;
+        private bool launchBlastDone;
+        private static readonly Color Mint = new Color(0.55f, 1f, 0.85f);
+
         private void Emit(int perNozzle, float power)
         {
+            // Revision11 ignition / launch: core goes white-mint, the flame takes a mint edge (unlike a plain Shift boost)
+            var coreC = Color.Lerp(Color.Lerp(coreColor, Color.white, 0.4f), Color.Lerp(Mint, Color.white, 0.55f), mintMix);
+            var flameC = Color.Lerp(flameColor, Mint, mintMix * 0.7f);
+            float maxSize = mintMix > 0.01f ? 2.2f : 1.4f;
             foreach (var n in nozzles)
             {
                 for (int i = 0; i < perNozzle; i++)
@@ -168,13 +191,13 @@ namespace CowMeat.Player
                     core.Emit(new ParticleSystem.EmitParams
                     {
                         position = n.position, velocity = dir * flameSpeed * Random.Range(0.8f, 1.2f) * power,
-                        startColor = Color.Lerp(coreColor, Color.white, 0.4f), startSize = Random.Range(2f, 3.2f) * Mathf.Clamp(power, 0.5f, 1.4f),
+                        startColor = coreC, startSize = Random.Range(2f, 3.2f) * Mathf.Clamp(power, 0.5f, maxSize),
                         startLifetime = Random.Range(0.08f, 0.14f),
                     }, 1);
                     flame.Emit(new ParticleSystem.EmitParams
                     {
                         position = n.position + dir * 2f, velocity = dir * flameSpeed * 0.7f * Random.Range(0.8f, 1.2f) * power,
-                        startColor = flameColor, startSize = Random.Range(3.5f, 5.5f) * Mathf.Clamp(power, 0.5f, 1.4f),
+                        startColor = flameC, startSize = Random.Range(3.5f, 5.5f) * Mathf.Clamp(power, 0.5f, maxSize),
                         startLifetime = Random.Range(0.18f, 0.3f),
                     }, 1);
                 }

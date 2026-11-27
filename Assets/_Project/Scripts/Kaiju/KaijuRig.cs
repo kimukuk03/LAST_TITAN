@@ -87,6 +87,13 @@ namespace CowMeat.Kaiju
         private Vector3 swayDir = Vector3.forward;
         private float sway;
 
+        // ---- Revision09: melee hit kick (strong, fast) and the procedural left-arm claw swipe ----
+        private float kick, kickT;
+        private Vector3 kickDir = Vector3.forward;
+        /// <summary>Left-arm swipe timeline set by KaijuController: -1 off, 0..1 wind-up, 1..2 strike, 2..3 return.</summary>
+        [System.NonSerialized] public float swipeT = -1f;
+        private float swipeW;
+
         // ---- Weak points (KaijuWeakPoints): limp arms, limping leg, kneel. Applied after the Animator. ----
         private class LimpArm
         {
@@ -104,6 +111,21 @@ namespace CowMeat.Kaiju
         private float limpWeight, limpPhase;
         [System.NonSerialized] public float kneel;  // 0..1 (down); KaijuController sets it
         private float sKneel;
+
+        // ---- Revision11 body-slam crouch (bones only: pelvis tips, knees bend, spine / neck reach, tail lifts)
+        [System.NonSerialized] public float ramCrouch; // 0..1.3, KaijuController sets it during the body slam
+        [Header("Body-slam crouch (Revision11)")]
+        [Tooltip("At full crouch: pelvis pitched nose-down (deg).")]
+        public float crouchPelvisPitch = 24f;
+        [Tooltip("At full crouch: how far the body sinks onto the bent legs (m); the feet stay planted (two-bone IK).")]
+        public float crouchDepth = 7f;
+        [Tooltip("At full crouch: spine forward (deg), neck / head raised to keep looking ahead (deg), tail lift (deg/segment).")]
+        public float crouchSpine = 20f, crouchNeckUp = 4f, crouchHeadUp = 12f, crouchTailLift = 4f;
+        private float sCrouch;
+        private AdditiveBone crThighL, crThighR, crCalfL, crCalfR, crFootL, crFootR;
+        private Transform crFootTL, crFootTR;
+        /// <summary>Current crouch sink of the model (m), from the bent legs (feet stay on the street).</summary>
+        public float CrouchSink { get; private set; }
         [Tooltip("How far the model sinks while kneeling (m).")]
         public float kneelDepth = 9f;
         /// <summary>Current model sink (m) from the kneel (smoothed); KaijuController lowers its body volumes by it.</summary>
@@ -142,6 +164,14 @@ namespace CowMeat.Kaiju
                         la.length = Vector3.Distance(la.tUpper.position, la.tFore.position) + Vector3.Distance(la.tFore.position, la.tHand.position);
                 }
                 pelvisAdd = new AdditiveBone(FindBone("Bip01 Pelvis"));
+                crThighL = new AdditiveBone(FindBone("Bip01 L Thigh"));
+                crThighR = new AdditiveBone(FindBone("Bip01 R Thigh"));
+                crCalfL = new AdditiveBone(FindBone("Bip01 L Calf"));
+                crCalfR = new AdditiveBone(FindBone("Bip01 R Calf"));
+                crFootTL = FindBone("Bip01 L Foot");
+                crFootTR = FindBone("Bip01 R Foot");
+                crFootL = new AdditiveBone(crFootTL);
+                crFootR = new AdditiveBone(crFootTR);
                 lastPos = transform.position;
             }
             bones = new[] { body, torso, neck, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR };
@@ -192,6 +222,20 @@ namespace CowMeat.Kaiju
         {
             hitFlash = 1f;
             flinch = Mathf.Max(flinch, Mathf.Clamp01(strength));
+        }
+
+        /// <summary>
+        /// Revision09 melee hit reaction: the torso bends away from the blow at once (up to ~20 deg), neck and head whip and
+        /// shake for a moment, skin flash. strength ~1 jab .. 2 heavy. Decays in ~0.35 s.
+        /// </summary>
+        public void HitKick(Vector3 worldDir, float strength)
+        {
+            worldDir.y = 0f;
+            if (worldDir.sqrMagnitude < 1e-4f) return;
+            kickDir = worldDir.normalized;
+            kick = Mathf.Max(kick, Mathf.Clamp(strength, 0f, 2.2f));
+            kickT = 0f;
+            hitFlash = 1f;
         }
 
         /// <summary>
@@ -342,7 +386,10 @@ namespace CowMeat.Kaiju
             float fast = Mathf.Max(1f, animSpeed / runThreshold);
             animator.SetFloat(LocoSpeedId, Mathf.Lerp(1f, Mathf.Clamp(walkBlendSpeed / Mathf.Max(1f, walkGroundSpeed), 0.15f, 1.2f), moving) * fast);
 
-            if (dead) return;
+            if (dead) { sCrouch = 0f; return; }
+            // Revision11 crouch: only while the body slam runs (a cancelled / interrupted slam springs back up)
+            bool ramming = ctrl && (ctrl.State == KaijuState.RamWindup || ctrl.State == KaijuState.Ram);
+            sCrouch = Mathf.MoveTowards(sCrouch, ramming ? Mathf.Clamp(ramCrouch, 0f, 1.3f) : 0f, dt * (ramming ? 4f : 2.5f));
             var right = transform.right;
             var up = Vector3.up;
             // Beam: torso/neck/head rear back, jaw opens. Flinch leans the torso back.
@@ -365,17 +412,31 @@ namespace CowMeat.Kaiju
             sway = Mathf.MoveTowards(sway, 0f, dt * 2.5f);
             var swayAxis = Vector3.Cross(Vector3.up, swayDir);
             var swayRot = Quaternion.AngleAxis(sway * 9f, swayAxis);
+            // Revision09 hit kick: snaps in at full strength, eases out; neck / head shake on top
+            kickT += dt;
+            kick = Mathf.MoveTowards(kick, 0f, dt * 4.5f);
+            var kickAxis = Vector3.Cross(Vector3.up, kickDir);
+            float shake = Mathf.Sin(kickT * 38f) * Mathf.Exp(-kickT * 7f);
+            swayRot = Quaternion.AngleAxis(kick * 10f, kickAxis) * swayRot;
+            // left-arm swipe: the torso coils left in the wind-up and whips right through the strike
+            float swipeYaw = 0f;
+            if (swipeT >= 0f)
+            {
+                swipeYaw = swipeT < 1f ? -16f * Mathf.SmoothStep(0f, 1f, swipeT) : swipeT < 2f ? Mathf.Lerp(-16f, 24f, Mathf.SmoothStep(0f, 1f, swipeT - 1f))
+                         : Mathf.Lerp(24f, 0f, Mathf.Clamp01(swipeT - 2f));
+            }
+            swayRot = Quaternion.AngleAxis(swipeYaw, up) * swayRot;
             var rightNeck = Quaternion.AngleAxis(yw * 0.6f, up) * right;  // pitch axis follows the yaw already applied below
             var rightHead = Quaternion.AngleAxis(yw, up) * right;
 
             // Beam: torso/neck/head rear back, jaw opens. Flinch leans the torso back.
-            additive[0].Apply(swayRot * Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f, right));
-            additive[1].Apply(Quaternion.AngleAxis(sway * 7f, swayAxis) * Quaternion.AngleAxis(yw * 0.35f, up) * Quaternion.AngleAxis(-sRear * 18f + pw * 0.4f, rightNeck));
-            additive[2].Apply(Quaternion.AngleAxis(sway * 5f, swayAxis) * Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f, rightHead));
+            additive[0].Apply(swayRot * Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f + sCrouch * crouchSpine, right));
+            additive[1].Apply(Quaternion.AngleAxis(sway * 7f + kick * 7f, swayAxis) * Quaternion.AngleAxis(shake * kick * 7f, up) * Quaternion.AngleAxis(yw * 0.35f, up) * Quaternion.AngleAxis(-sRear * 18f + pw * 0.4f - sCrouch * crouchNeckUp, rightNeck));
+            additive[2].Apply(Quaternion.AngleAxis(sway * 5f + kick * 6f, swayAxis) * Quaternion.AngleAxis(shake * kick * 12f, up) * Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f - sCrouch * crouchHeadUp, rightHead));
             additive[3].Apply(Quaternion.AngleAxis(sJaw * 28f, right));
             // Tail: coil to the side during the tail windup, raised during the swing (attack2 does the sweep itself).
             for (int i = 4; i < additive.Length; i++)
-                additive[i].Apply(Quaternion.AngleAxis(sCoil * 14f, up) * Quaternion.AngleAxis(sLift * 6f, right));
+                additive[i].Apply(Quaternion.AngleAxis(sCoil * 14f, up) * Quaternion.AngleAxis(sLift * 6f + sCrouch * crouchTailLift, right));
 
             ApplyWeakPointPoses(dt);
         }
@@ -392,6 +453,7 @@ namespace CowMeat.Kaiju
             {
                 var la = limp[k];
                 la.weight = Mathf.MoveTowards(la.weight, la.on && !dead ? 1f : 0f, dt * 3.5f);
+                if (k == 0) SwipeLeft(la, fwd, right, dt);
                 if (la.weight <= 0.001f || !la.upper.Valid || !la.tFore || !la.tHand) continue;
                 float side = k == 0 ? -1f : 1f;
 
@@ -421,18 +483,78 @@ namespace CowMeat.Kaiju
 
             // Limp: the pelvis dips / rolls toward the bad leg in step with the walk.
             limpWeight = Mathf.MoveTowards(limpWeight, limpLegSide != 0 && !dead ? 1f : 0f, dt * 2f);
+            var pelvisRot = Quaternion.identity;
+            bool pelvisOn = false;
             if (limpWeight > 0.001f && pelvisAdd.Valid)
             {
                 float moving = Mathf.Clamp01(animSpeed / Mathf.Max(1f, walkBlendSpeed));
                 limpPhase += dt * Mathf.PI * 2f * Mathf.Lerp(0.3f, 0.9f, moving);
                 float roll = -limpLegSide * (5f + 7f * Mathf.Max(0f, Mathf.Sin(limpPhase))) * limpWeight;
-                pelvisAdd.Apply(Quaternion.AngleAxis(roll, fwd));
+                pelvisRot = Quaternion.AngleAxis(roll, fwd);
+                pelvisOn = true;
             }
+            // Revision11 crouch: pelvis tips nose-down (spine / tail follow), then the legs fold
+            Vector3 footL0 = crFootTL ? crFootTL.position : Vector3.zero, footR0 = crFootTR ? crFootTR.position : Vector3.zero;
+            Quaternion footRotL0 = crFootTL ? crFootTL.rotation : Quaternion.identity, footRotR0 = crFootTR ? crFootTR.rotation : Quaternion.identity;
+            if (sCrouch > 0.001f && pelvisAdd.Valid) { pelvisRot = Quaternion.AngleAxis(sCrouch * crouchPelvisPitch, right) * pelvisRot; pelvisOn = true; }
+            if (pelvisOn) pelvisAdd.Apply(pelvisRot);
+            CrouchSink = sCrouch > 0.001f ? CrouchLegs(footL0, footR0, footRotL0, footRotR0) : 0f;
 
             sKneel = Mathf.MoveTowards(sKneel, dead ? 0f : kneel, dt * 1.5f);
             var m = animator.transform;
             var lp = m.localPosition;
-            m.localPosition = new Vector3(lp.x, -kneelDepth * sKneel, lp.z);
+            m.localPosition = new Vector3(lp.x, -kneelDepth * sKneel - CrouchSink, lp.z);
+        }
+
+        /// <summary>
+        /// Revision11 crouch legs: thighs swing forward, calves fold back, feet counter-rotated to stay flat. Returns how
+        /// far the feet rose relative to the model (m) - the model is lowered by it, so the feet stay on the street and
+        /// the bent knees carry the lowered body.
+        /// </summary>
+        private float CrouchLegs(Vector3 footL0, Vector3 footR0, Quaternion footRotL, Quaternion footRotR)
+        {
+            if (!crThighL.Valid || !crThighR.Valid || !crCalfL.Valid || !crCalfR.Valid || !crFootTL || !crFootTR) return 0f;
+            // the model sinks by 'sink' after this; each foot is solved to its animated spot raised by the same amount,
+            // so it ends where the clip planted it while the hips come down on bent knees (digitigrade: calf + horse
+            // link + foot act as one lower segment)
+            float sink = crouchDepth * sCrouch;
+            var up = Vector3.up * sink;
+            crThighL.Begin(); crCalfL.Begin();
+            TwoBoneIK.Solve(crThighL.Bone, crCalfL.Bone, crFootTL, footL0 + up, 1f);
+            crThighL.Commit(); crCalfL.Commit();
+            crThighR.Begin(); crCalfR.Begin();
+            TwoBoneIK.Solve(crThighR.Bone, crCalfR.Bone, crFootTR, footR0 + up, 1f);
+            crThighR.Commit(); crCalfR.Commit();
+            // feet keep their animated world orientation (claws flat on the street)
+            crFootL.Begin(); crFootTL.rotation = footRotL; crFootL.Commit();
+            crFootR.Begin(); crFootTR.rotation = footRotR; crFootR.Commit();
+            return sink;
+        }
+
+        /// <summary>
+        /// Procedural left claw (the clip set has no mirrored claw): arm raised out and back in the wind-up, then swept
+        /// across to the front-right, forearm following, then back to the clip. Arm directions in the kaiju's frame.
+        /// </summary>
+        private void SwipeLeft(LimpArm la, Vector3 fwd, Vector3 right, float dt)
+        {
+            bool on = swipeT >= 0f && swipeT < 2.6f && !la.on && !dead;
+            swipeW = Mathf.MoveTowards(swipeW, on ? 1f : 0f, dt * (on ? 7f : 3.5f));
+            if (swipeW <= 0.001f || !la.upper.Valid || !la.tFore || !la.tHand) return;
+            var up = Vector3.up;
+            Vector3 L(float x, float y, float z) => (right * x + up * y + fwd * z).normalized;
+            var raised = L(-0.75f, 0.6f, -0.3f);
+            var swept = L(0.5f, -0.2f, 0.85f);
+            float t = Mathf.Max(0f, swipeT);
+            var wantUpper = t < 1f ? Vector3.Slerp(L(-0.3f, -0.9f, 0.2f), raised, Mathf.SmoothStep(0f, 1f, t))
+                          : Vector3.Slerp(raised, swept, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t - 1f)));
+            // forearm leads the sweep slightly (the claws trail out in front of the elbow)
+            var wantFore = t < 1f ? Vector3.Slerp(wantUpper, up, 0.35f) : Vector3.Slerp(wantUpper, L(0.85f, -0.1f, 0.5f), 0.4f * Mathf.Clamp01(t - 1f));
+            la.upper.Begin(); la.fore.Begin();
+            var curU = (la.tFore.position - la.tUpper.position).normalized;
+            la.tUpper.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(curU, wantUpper), swipeW) * la.tUpper.rotation;
+            var curF = (la.tHand.position - la.tFore.position).normalized;
+            la.tFore.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(curF, wantFore), swipeW) * la.tFore.rotation;
+            la.upper.Commit(); la.fore.Commit();
         }
 
         private void Trigger(int id, float speed)

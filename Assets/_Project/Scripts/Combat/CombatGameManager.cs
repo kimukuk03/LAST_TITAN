@@ -63,6 +63,8 @@ namespace CowMeat.Combat
         [Header("Defeat cinematic (Revision07)")]
         [Tooltip("Defeat plays DefeatCinematic first (robot HP 0: fall + kaiju stomp + log; city lost: alarm + log), then the DEFEAT result.")]
         [SerializeField] private bool defeatCinematic = false;
+        [Tooltip("Revision10: the kaiju's death plays VictoryCinematic (collapse, last-titan shot, log), then the VICTORY result.")]
+        [SerializeField] private bool victoryCinematic = false;
         private bool statsFrozen, resultHold;
         private float frozenCityDamage;
         private int frozenCollapsed;
@@ -109,6 +111,7 @@ namespace CowMeat.Combat
             current = this;
             // Revision07: the director must exist before the robot can die (it takes over the collapse).
             if (defeatCinematic && !GetComponent<DefeatCinematic>()) gameObject.AddComponent<DefeatCinematic>();
+            if (victoryCinematic && !GetComponent<VictoryCinematic>()) gameObject.AddComponent<VictoryCinematic>();
             if (!player) player = FindTeam(Team.Player);
             if (!kaiju) kaiju = FindTeam(Team.Kaiju);
             if (!city) city = FindObjectOfType<CityDamageTracker>();
@@ -217,6 +220,22 @@ namespace CowMeat.Combat
         private void OnKaijuDied(Health _)
         {
             if (State != Result.Fighting) return;
+            var vc = victoryCinematic ? GetComponent<VictoryCinematic>() : null;
+            if (vc)
+            {
+                // Revision10: result fixed now, shown after the cinematic (no slow motion: the cinematic has its own timing)
+                frozenCityDamage = BattleCityDamage;
+                frozenCollapsed = CollapsedThisBattle;
+                statsFrozen = true;
+                End(Result.Victory, EndCause.KaijuDefeated);
+                resultHold = true;
+                vc.Begin(kaijuCtrl, () =>
+                {
+                    resultHold = false;
+                    endTime = Time.unscaledTime - ResultDelay;
+                });
+                return;
+            }
             End(Result.Victory, EndCause.KaijuDefeated);
             StartCoroutine(KillSlowMotion());
             if (kaiju) StartCoroutine(DeathSounds(kaiju.transform.position));
@@ -241,6 +260,7 @@ namespace CowMeat.Combat
             State = r;
             Cause = cause;
             endTime = Time.unscaledTime;
+            if (WeatherDirector.Instance) WeatherDirector.Instance.OnBattleEnd(r == Result.Victory); // Revision09: clear sky / rain
             if (phase == Phase.Paused) SetPhase(Phase.Playing);
             if (r == Result.Defeat && defeatCinematic)
             {
@@ -562,7 +582,7 @@ namespace CowMeat.Combat
 
         // ------------------------------------------------------------------ feedback polling
 
-        private static bool IsTelegraph(KaijuState s) => s == KaijuState.ClawWindup || s == KaijuState.TailWindup || s == KaijuState.BeamCharge || s == KaijuState.BeamLock
+        private static bool IsTelegraph(KaijuState s) => s == KaijuState.ClawWindup || s == KaijuState.ClawLeftWindup || s == KaijuState.TailWindup || s == KaijuState.BeamCharge || s == KaijuState.BeamLock
             || s == KaijuState.RamWindup || s == KaijuState.SlamWindup || s == KaijuState.ThrowPickup || s == KaijuState.RoarWindup
             || s == KaijuState.GrabWindup;
 
@@ -571,6 +591,7 @@ namespace CowMeat.Combat
             switch (s)
             {
                 case KaijuState.ClawWindup: return "CLAW STRIKE";
+                case KaijuState.ClawLeftWindup: return "CLAW STRIKE";
                 case KaijuState.TailWindup: return "TAIL SWEEP";
                 case KaijuState.BeamCharge: return "BEAM CHARGING  -  TAKE COVER / DASH";
                 case KaijuState.BeamLock: return "BEAM LOCKED  -  DASH NOW!";
@@ -603,6 +624,7 @@ namespace CowMeat.Combat
                 switch (s)
                 {
                     case KaijuState.Claw: CombatFX.Play(CombatFX.Sfx.Swing, at, 1f, 0.75f); break;
+                    case KaijuState.ClawLeft: CombatFX.Play(CombatFX.Sfx.Swing, at, 1f, 0.8f); break;
                     case KaijuState.TailSwing: CombatFX.Play(CombatFX.Sfx.Swing, at, 1f, 0.55f); break;
                     case KaijuState.Ram: CombatFX.Play(CombatFX.Sfx.Thruster, at, 0.6f, 0.45f); break;
                     case KaijuState.Roar: CombatFX.Play(CombatFX.Sfx.Roar, at, 1f, 0.85f); break;
@@ -939,7 +961,7 @@ namespace CowMeat.Combat
             else if (phase == Phase.Intro) { } // the entrance shows no HUD (BattleIntro draws its own title)
             else
             {
-                if (!DefeatCinematic.Played) DrawHud(); // the defeat sequence / its black screen replace the HUD
+                if (!DefeatCinematic.Played && !VictoryCinematic.Played) DrawHud(); // the end sequences / their dark screen replace the HUD
                 if (phase == Phase.Countdown) DrawCountdown();
                 else if (phase == Phase.Paused) DrawPause();
                 else if (ResultVisible) DrawResult();
@@ -1108,7 +1130,8 @@ namespace CowMeat.Combat
 
                     // Status line above the panel (charge / grabbed / knocked back)
                     string status = robot.IsGrabbed ? "GRABBED!" : robot.IsKnockedBack ? "KNOCKED BACK" : robot.IsCharging ? $"CHARGE  {Mathf.RoundToInt(robot.ChargeLevel01 * 100f)}%"
-                                  : robot.IsMissileAiming ? (robot.rapidMissiles ? RapidAimStatus(robot) : MissileAimStatus(robot)) : robot.IsUppercutHolding ? "BOOSTER THRUST  -  RELEASE Q: UPPERCUT" : null;
+                                  : robot.IsMissileAiming ? (robot.rapidMissiles ? RapidAimStatus(robot) : MissileAimStatus(robot)) : robot.IsQIgniting ? $"BOOSTER IGNITION  {Mathf.RoundToInt(robot.QIgnition01 * 100f)}%  -  HOLD Q"
+                                  : robot.IsUppercutHolding ? (robot.qContactStrike ? "BOOSTER THRUST  -  STRIKES ON CONTACT" : "BOOSTER THRUST  -  RELEASE Q: UPPERCUT") : null;
                     if (status != null) Text(new Rect(bl.x + 4, bl.y - 30, 400, 26), status, label, robot.IsGrabbed || robot.IsKnockedBack ? Red : Cyan);
                     // Debug mode tag (F9): small, top edge of the panel
                     if (robot.DebugInfiniteUltimate)

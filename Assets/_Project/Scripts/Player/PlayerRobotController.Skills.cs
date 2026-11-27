@@ -52,6 +52,44 @@ namespace CowMeat.Player
         public float boostPunchAutoAimAngle = 35f;
         public float boostPunchAutoAimRange = 150f;
 
+        [Header("Q contact strike (Revision08)")]
+        [Tooltip("On: the Q thrust strikes only when the kaiju comes within reach (X's strike motion, see PlayerRobotRig." +
+                 "ContactStrike); releasing Q / running out of BOOST out of reach just ends the thrust (no swing at the air). " +
+                 "Off: the earlier uppercut on release.")]
+        public bool qContactStrike = false;
+        [Tooltip("Time from the strike trigger to the fist landing (s).")]
+        public float qStrikeTime = 0.16f;
+        [Tooltip("Strike trigger reach ahead: fraction of the distance the thrust covers during qStrikeTime (the punch is " +
+                 "thrown slightly before contact so the fist lands as the body arrives).")]
+        [Range(0f, 1.5f)] public float qStrikeLookahead = 0.7f;
+        [Tooltip("Extra reach of the hit volume for the contact strike (the clip's fist ends well ahead of the chest).")]
+        public float qStrikeReachBonus = 8f;
+        [Tooltip("After the hit frame the fist stays out this long (clip plateau): contact in this window still lands.")]
+        public float qStrikeGrace = 0.12f;
+        private bool qContactStriking;
+
+        [Header("Q ignition charge (Revision11)")]
+        [Tooltip("On: Q first plants the robot and builds booster pressure (coiled torso, low stance, feet braced, mint " +
+                 "energy gathering in the nozzles) for qIgnitionTime, then launches. Releasing Q during it cancels safely " +
+                 "(no strike, no BOOST spent). Off: the earlier short ignition (boostPunchWindup).")]
+        public bool qIgnition = false;
+        [Tooltip("Ignition / charge time before the thrust (s).")]
+        [Range(0.2f, 1f)] public float qIgnitionTime = 0.5f;
+        [Tooltip("Cooldown left after a cancelled ignition (s) - the full cooldown only starts with a real launch.")]
+        public float qIgnitionCancelCooldown = 0.35f;
+        [Tooltip("Thrust speed multiplier for the first moments after the launch (the launch kick).")]
+        public float qLaunchKick = 1.25f;
+        private bool qIgniting;
+        private float qIgniteT;
+        private float nextIgniteFx;
+
+        /// <summary>Revision11 Q ignition in progress (planted, building pressure).</summary>
+        public bool IsQIgniting => qIgniting && punchPhase == PunchPhase.Windup;
+        /// <summary>Ignition progress 0..1 (pose layer / booster FX).</summary>
+        public float QIgnition01 => IsQIgniting ? Mathf.Clamp01(qIgniteT / Mathf.Max(0.05f, qIgnitionTime)) : 0f;
+        /// <summary>Time since the last Q launch (booster launch blast / kick), large when none.</summary>
+        public float QLaunchAge { get; private set; } = 99f;
+
         [Header("Charge punch (LMB hold)")]
         [Tooltip("Hold LMB this long to start charging (a click still plays the normal combo at once).")]
         public float chargeStartHold = 0.5f;
@@ -178,11 +216,12 @@ namespace CowMeat.Player
         {
             if (punchCooldownTimer > 0f) punchCooldownTimer -= dt;
             if (missileCooldownTimer > 0f) missileCooldownTimer -= dt;
-            bool punchPressed = Input.GetKeyDown(KeyCode.Q) || simPunch;
+            QLaunchAge += dt;
+            bool punchPressed = (Input.GetKeyDown(KeyCode.Q) || simPunch) && !ExchangeStunned;
             qHeld = Input.GetKey(KeyCode.Q) || simPunchHeld || (simPunch && punchPhase == PunchPhase.None);
             lastCamYaw = camYaw;
             bool missilePressed = simMissile;
-            bool ultimatePressed = Input.GetKeyDown(KeyCode.X) || simUltimate;
+            bool ultimatePressed = (Input.GetKeyDown(KeyCode.X) || simUltimate) && !ExchangeStunned;
             simPunch = simMissile = simUltimate = false;
             if (Input.GetKeyDown(KeyCode.F9)) debugInfiniteUltimate = !debugInfiniteUltimate;
             if (debugUltimatePrev && !debugInfiniteUltimate) ultimate = 0f; // leaving debug mode: no free gauge carried over
@@ -220,7 +259,9 @@ namespace CowMeat.Player
         /// <summary>Knockback / death: every skill state ends at once (the knockback owns the movement).</summary>
         private void CancelSkills()
         {
+            if (qIgniting) { qIgniting = false; if (punchCooldownTimer > qIgnitionCancelCooldown) punchCooldownTimer = qIgnitionCancelCooldown; }
             if (punchPhase != PunchPhase.None) punchPhase = PunchPhase.None;
+            qContactStriking = false;
             ultimateActive = false;
             CancelCharge();
             EndMissileAim();
@@ -340,8 +381,16 @@ namespace CowMeat.Player
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
                 if (kc)
                 {
-                    if (k >= 0.9f) kc.Stun(0.7f, f, 22f);
-                    else kc.TakeImpact(f, 1.6f, 14f * k);
+                    var ex = MeleeExchange.Instance;
+                    // Revision09: a heavy blow - big visible reaction; it counts in the exchange (armoured kaiju: no stagger)
+                    var re = ex ? ex.PlayerMeleeHit() : MeleeExchange.Reaction.Stagger;
+                    if (ex) kc.MeleeReaction(f, point, 1.6f + 0.6f * k, false, 0f);
+                    bool armored = re == MeleeExchange.Reaction.Armored && !MeleeExchange.PlayerHasCounter; // kaiju's counter: no interrupt
+                    if (!armored)
+                    {
+                        if (k >= 0.9f) kc.Stun(0.7f, f, 22f);
+                        else kc.TakeImpact(f, 1.6f, 14f * k);
+                    }
                 }
                 CombatFX.Hit(point, new Color(0.6f, 0.85f, 1f), 1.6f + 1.6f * k, CombatFX.Sfx.Heavy);
                 CombatFX.Flash(point, new Color(0.7f, 0.9f, 1f), 8f + 8f * k, 70f, 0.12f);
@@ -405,6 +454,14 @@ namespace CowMeat.Player
             qHoldTime = 0f;
             punchCooldownTimer = boostPunchCooldown;
             StartBoostPunchCore(camYaw);
+            if (qIgnition)
+            {
+                // Revision11: planted ignition first (the thrust starts when it completes; Q released = cancel)
+                qIgniting = true;
+                qIgniteT = 0f;
+                nextIgniteFx = 0f;
+                punchTimer = qIgnitionTime;
+            }
         }
 
         private void StartBoostPunchCore(Quaternion camYaw)
@@ -437,14 +494,110 @@ namespace CowMeat.Player
             ThirdPersonCamera.Shake(0.6f, 0.15f);
         }
 
+        // ================================================================== Q ignition (Revision11)
+
+        /// <summary>Q released during the ignition: the pressure vents, no thrust / strike, nothing spent, short cooldown.</summary>
+        private void CancelQIgnition()
+        {
+            qIgniting = false;
+            punchPhase = PunchPhase.None;
+            punchTimer = 0f;
+            punchSpeedNow = 0f;
+            if (punchCooldownTimer > qIgnitionCancelCooldown) punchCooldownTimer = qIgnitionCancelCooldown;
+            foreach (var n in BoosterNozzles()) RobotMissiles.Smoke(n, 3, 4f, Vector3.up * 3f - transform.forward * 2f); // vented pressure
+            CombatFX.Play(CombatFX.Sfx.Shot, transform.position + Vector3.up * 35f, 0.35f, 0.4f);
+        }
+
+        private Vector3[] nozzleBuf = new Vector3[2];
+        private Vector3[] BoosterNozzles()
+        {
+            nozzleBuf[0] = transform.TransformPoint(new Vector3(-4f, 34f, -10f));
+            nozzleBuf[1] = transform.TransformPoint(new Vector3(4f, 34f, -10f));
+            return nozzleBuf;
+        }
+
+        /// <summary>
+        /// Ignition build-up (u 0..1): mint / white energy converges on the nozzles, the street dust is blown back under
+        /// the robot, the camera trembles harder and harder, the charge sound rises - clearly not a plain Shift boost.
+        /// </summary>
+        private void IgnitionFx(float u)
+        {
+            // the robot faces where the thrust will go (view + auto-aim), so the coil reads toward the target
+            var d = LaunchDirection(lastCamYaw);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d, Vector3.up), 360f * Time.deltaTime);
+            punchDir = d;
+            if (Time.time < nextIgniteFx) return;
+            nextIgniteFx = Time.time + Mathf.Lerp(0.09f, 0.035f, u);
+            var mint = new Color(0.55f, 1f, 0.85f);
+            foreach (var n in BoosterNozzles())
+            {
+                CombatFX.Charge(n, Color.Lerp(mint, Color.white, 0.3f + 0.5f * u), 0.35f + 0.65f * u);
+                if (u > 0.35f) CombatFX.Sparks(n - transform.forward * 2f, Color.Lerp(mint, Color.white, u), Mathf.RoundToInt(2 + 6 * u), 18f + 30f * u);
+            }
+            if (cc && cc.isGrounded)
+                DebrisManager.Instance.EmitDust(transform.position - transform.forward * 10f + Vector3.up * 1.5f, 8f + 14f * u, u > 0.5f ? 2 : 1);
+            ThirdPersonCamera.Shake(0.15f + 0.55f * u, 0.08f);
+            if (qIgniteT < Time.deltaTime * 1.5f) CombatFX.Play(CombatFX.Sfx.Charge, transform.position + Vector3.up * 35f, 0.9f, 1.25f);
+        }
+
+        /// <summary>Thrust direction: view forward, bent toward the kaiju when it is roughly in front and in range.</summary>
+        private Vector3 LaunchDirection(Quaternion camYaw)
+        {
+            var dir = camYaw * Vector3.forward;
+            var k = Health.Find(Team.Kaiju);
+            if (k && !k.IsDead)
+            {
+                var to = k.transform.position - transform.position;
+                to.y = 0f;
+                if (to.magnitude < boostPunchAutoAimRange && Vector3.Angle(dir, to) < boostPunchAutoAimAngle) dir = to.normalized;
+            }
+            dir.y = 0f;
+            return dir.sqrMagnitude > 1e-4f ? dir.normalized : transform.forward;
+        }
+
+        /// <summary>Ignition complete: a hard launch - white-hot blast at the nozzles, dust ring, heavy shake, kick in speed.</summary>
+        private void LaunchFromIgnition()
+        {
+            qIgniting = false;
+            QLaunchAge = 0f;
+            punchDir = LaunchDirection(lastCamYaw);
+            transform.rotation = Quaternion.LookRotation(punchDir, Vector3.up);
+            var mint = new Color(0.6f, 1f, 0.9f);
+            foreach (var n in BoosterNozzles())
+            {
+                CombatFX.Flash(n - transform.forward * 3f, Color.Lerp(mint, Color.white, 0.5f), 10f, 60f, 0.12f);
+                CombatFX.Sparks(n - transform.forward * 3f, new Color(1f, 0.8f, 0.45f), 26, 70f);
+                RobotMissiles.Smoke(n - transform.forward * 4f, 6, 6f, -transform.forward * 12f);
+            }
+            var ground = transform.position + Vector3.up * 1f;
+            DebrisManager.Instance.EmitCloud(ground - transform.forward * 8f, 16f, 8, 14f);
+            CowMeat.Kaiju.KaijuShockwave.Spawn(null, transform.position, new CowMeat.Kaiju.KaijuShockwave.Settings
+            {
+                startRadius = 6f, maxRadius = 55f, speed = 140f, color = new Color(0.6f, 1f, 0.9f, 0.85f),
+                lineWidth = 3f, lineHeight = 1.5f, dust = true,
+            });
+            CombatFX.Play(CombatFX.Sfx.Boom, transform.position + Vector3.up * 30f, 0.8f, 1.35f);
+            CombatFX.Play(CombatFX.Sfx.Shot, transform.position + Vector3.up * 35f, 1f, 0.5f);
+            ThirdPersonCamera.Shake(1.8f, 0.3f);
+            punchSpeedNow = PunchSpeed * 0.6f; // leaves the blocks hard
+        }
+
         private void UpdateBoostPunch(float dt)
         {
             punchTimer -= dt;
             switch (punchPhase)
             {
                 case PunchPhase.Windup:
+                    if (qIgniting && !ultimateActive)
+                    {
+                        // Revision11 ignition: Q released / gauge gone -> safe cancel (no strike, nothing spent)
+                        if (!qHeld || boostLocked || Boost <= 0f) { CancelQIgnition(); break; }
+                        qIgniteT += dt;
+                        IgnitionFx(QIgnition01);
+                    }
                     if (punchTimer <= 0f)
                     {
+                        if (qIgniting && !ultimateActive) LaunchFromIgnition();
                         punchPhase = PunchPhase.Charge;
                         punchTimer = PunchDuration;
                     }
@@ -469,11 +622,22 @@ namespace CowMeat.Player
                         transform.rotation = Quaternion.LookRotation(punchDir, Vector3.up);
                     }
                     BreakThroughAhead(dt);
+                    if (qContactStrike)
+                    {
+                        // Revision08: strike only on reaching the kaiju; out of reach, release / empty gauge just ends it.
+                        if (KaijuInStrikeRange()) BeginContactStrike();
+                        else if (!qHeld || boostLocked || Boost <= 0f) EndBoostPunchCharge(false);
+                        break;
+                    }
                     // Only two ways to the uppercut: Q released, or BOOST empty. No time limit, no auto-strike when blocked.
                     if (!qHeld || boostLocked || Boost <= 0f) BeginUppercutStrike();
                     break;
                 case PunchPhase.Strike:
-                    if (punchTimer <= 0f) UppercutStrikeHit();
+                    if (punchTimer <= 0f)
+                    {
+                        if (qContactStriking) ContactStrikeHit();
+                        else UppercutStrikeHit();
+                    }
                     break;
                 case PunchPhase.Recovery:
                     if (punchTimer <= 0f) { punchPhase = PunchPhase.None; ultimateActive = false; }
@@ -488,10 +652,14 @@ namespace CowMeat.Player
                 case PunchPhase.Windup:
                     return Vector3.MoveTowards(horizontalVelocity, Vector3.zero, 400f * dt); // plant before the thrust
                 case PunchPhase.Charge:
-                    punchSpeedNow = Mathf.MoveTowards(punchSpeedNow, PunchSpeed, PunchSpeed / 0.06f * dt);
+                    // Revision11: the launch kick - a short over-speed right after the ignition, settling to the thrust speed
+                    float want = PunchSpeed * (QLaunchAge < 0.18f ? qLaunchKick : 1f);
+                    punchSpeedNow = Mathf.MoveTowards(punchSpeedNow, want, PunchSpeed / 0.06f * dt);
                     return punchDir * punchSpeedNow;
                 case PunchPhase.Strike: // brakes into the swing (the momentum carries the fist)
-                    punchSpeedNow = Mathf.MoveTowards(punchSpeedNow, PunchSpeed * 0.35f, PunchSpeed * 4f * dt);
+                    // Q contact strike: the thrust keeps carrying the body into the blow (the kaiju's body stops it)
+                    punchSpeedNow = qContactStriking ? Mathf.MoveTowards(punchSpeedNow, PunchSpeed * 0.8f, PunchSpeed * 2f * dt)
+                                                     : Mathf.MoveTowards(punchSpeedNow, PunchSpeed * 0.35f, PunchSpeed * 4f * dt);
                     return punchDir * punchSpeedNow;
                 default: // recovery: bleed off what is left (a hit / wall already cut the speed)
                     return Vector3.MoveTowards(horizontalVelocity, Vector3.zero, deceleration * dt);
@@ -500,7 +668,7 @@ namespace CowMeat.Player
 
         private void BoostPunchHitCheck()
         {
-            var center = transform.position + punchDir * boostPunchReach + Vector3.up * boostPunchHeight;
+            var center = transform.position + punchDir * (boostPunchReach + (qContactStriking ? qStrikeReachBonus : 0f)) + Vector3.up * boostPunchHeight;
             int n = Physics.OverlapSphereNonAlloc(center, boostPunchRadius, OverlapBuffer, CombatLayers.KaijuMask, QueryTriggerInteraction.Collide);
             // One hit per punch per kaiju (a weak-point part beats the body; many colliders never damage twice).
             CowMeat.Kaiju.KaijuPart.PickPerKaiju(OverlapBuffer, n, center, Team.Player, MeleeTargets);
@@ -513,6 +681,8 @@ namespace CowMeat.Player
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
                 // Uppercut: head and upper body thrown back (negative head-down = reared up), short stagger.
                 if (kc) { if (ultimateActive) kc.Stun(PunchStun, punchDir, PunchPush); else kc.Stun(PunchStun, punchDir, PunchPush, -1.2f, false); }
+                // Revision09: strong blows show a big body reaction (their own stun stays; not counted in the 2-hit exchange)
+                if (kc && MeleeExchange.Instance) kc.MeleeReaction(punchDir, point, ultimateActive ? 2.2f : 2f, false, 0f);
                 if (!ultimateActive) CombatFX.Sparks(point + Vector3.up * 4f, new Color(1f, 0.85f, 0.5f), 24, 60f);
                 if (ultimateActive) UltimateBlast(point);
                 CombatFX.Hit(point, new Color(1f, 0.6f, 0.2f), 2.6f, CombatFX.Sfx.Heavy);
@@ -586,6 +756,37 @@ namespace CowMeat.Player
             // Impact: the robot stops at the target (small recoil); a miss slides on with inertia.
             if (impact) horizontalVelocity = -punchDir * 8f;
             else slideTimer = dashSlideTime;
+        }
+
+        /// <summary>The kaiju (body or a weak-point part) inside the punch volume a little ahead of the thrust.</summary>
+        private bool KaijuInStrikeRange()
+        {
+            float look = Mathf.Max(punchSpeedNow, PunchSpeed * 0.5f) * qStrikeTime * qStrikeLookahead;
+            var center = transform.position + punchDir * (boostPunchReach + look) + Vector3.up * boostPunchHeight;
+            int n = Physics.OverlapSphereNonAlloc(center, boostPunchRadius, OverlapBuffer, CombatLayers.KaijuMask, QueryTriggerInteraction.Collide);
+            CowMeat.Kaiju.KaijuPart.PickPerKaiju(OverlapBuffer, n, center, Team.Player, MeleeTargets);
+            return MeleeTargets.Count > 0;
+        }
+
+        /// <summary>Q reached the kaiju: X's strike motion, the hit frame qStrikeTime later (the thrust keeps carrying the body in).</summary>
+        private void BeginContactStrike()
+        {
+            punchPhase = PunchPhase.Strike;
+            punchTimer = qStrikeTime;
+            punchCooldownTimer = boostPunchCooldown;
+            qContactStriking = true;
+            HitSet.Clear();
+            if (rig) rig.ContactStrike(qStrikeTime);
+            CombatFX.Play(CombatFX.Sfx.Swing, transform.position + Vector3.up * 35f, 1f, 0.75f);
+        }
+
+        /// <summary>Fist out: one hit per kaiju (Q damage / stun unchanged); if it slipped away meanwhile, the swing just ends.</summary>
+        private void ContactStrikeHit()
+        {
+            BoostPunchHitCheck(); // hit: damage + stun + FX, ends in Recovery
+            if (punchPhase != PunchPhase.Strike) { qContactStriking = false; return; }
+            // fist still out (clip plateau): keep testing for a moment, then the swing is over
+            if (punchTimer <= -qStrikeGrace) { qContactStriking = false; EndBoostPunchCharge(false); }
         }
 
         /// <summary>Q released (or gauge empty): the thrust brakes and the fist swings up - hit frame after uppercutStrikeTime.</summary>
