@@ -1,0 +1,357 @@
+{
+ "SFX_Minigun_Loop": [
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_16P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_22P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_34P.wav"
+ ],
+ "SFX_Minigun_Start": [
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_16P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_22P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_34P.wav",
+  "metal_wood100/metal_close_01.ogg"
+ ],
+ "SFX_Minigun_Stop": [
+  "breaking75/bfh1_metal_hit_05.ogg",
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_16P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_22P.wav",
+  "firearm/Prepared SFX Library/PPSh/P_34P.wav",
+  "metal_wood100/metal_spring_02.ogg"
+ ],
+ "SFX_Shot_1": [
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav"
+ ],
+ "SFX_Shot_2": [
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav"
+ ],
+ "SFX_Shot_3": [
+  "firearm/Prepared SFX Library/AK-47/C_27P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_29P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_31P.wav",
+  "firearm/Prepared SFX Library/AK-47/C_36P.wav"
+ ],
+ "SFX_BulletHit_1": [
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "breaking75/bfh1_rock_hit_01.ogg"
+ ],
+ "SFX_BulletHit_2": [
+  "breaking75/bfh1_hit_01.ogg",
+  "breaking75/bfh1_rock_falling_07.ogg"
+ ],
+ "SFX_BulletHit_3": [
+  "breaking75/bfh1_hit_03.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg"
+ ],
+ "SFX_BulletHit_4": [
+  "breaking75/bfh1_hit_05.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg"
+ ],
+ "SFX_Cannon_Boom_1": [
+  "combat150/03_explosions_destruction/explosion_crunch_000_48kHz_16bit_0.78s_e875be4e_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Cannon_Boom_2": [
+  "combat150/03_explosions_destruction/explosion_crunch_001_48kHz_16bit_1.36s_5803a7f0_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Cannon_Boom_3": [
+  "combat150/03_explosions_destruction/explosion_crunch_003_48kHz_16bit_1.55s_4b973e9c_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Cannon_Boom_4": [
+  "combat150/03_explosions_destruction/explosion_crunch_000_48kHz_16bit_0.78s_e875be4e_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Cannon_Tail_1": [
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Cannon_Tail_2": [
+  "firearm/Prepared SFX Library/Mossberg/N_26P.wav",
+  "firearm/Prepared SFX Library/Mossberg/N_30P.wav",
+  "firearm/Prepared SFX Library/Nova/O_17P.wav",
+  "firearm/Prepared SFX Library/Nova/O_21P.wav"
+ ],
+ "SFX_Casing_1": [
+  "breaking75/bfh1_metal_falling_01.ogg"
+ ],
+ "SFX_Casing_2": [
+  "breaking75/bfh1_metal_falling_03.ogg"
+ ],
+ "SFX_Casing_3": [
+  "metal_wood100/metal_falling_02.ogg"
+ ],
+ "SFX_Heavy_1": [
+  "breaking75/bfh1_metal_hit_05.ogg",
+  "combat150/01_combat_melee/impact_punch_heavy_000_48kHz_16bit_0.65s_8fb58ba7_s02.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Heavy_2": [
+  "breaking75/bfh1_metal_hit_05.ogg",
+  "combat150/01_combat_melee/impact_punch_heavy_001_48kHz_16bit_0.54s_fb104b0a_s02.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Heavy_3": [
+  "breaking75/bfh1_metal_hit_05.ogg",
+  "combat150/01_combat_melee/impact_punch_heavy_002_48kHz_16bit_0.46s_565485a1_s02.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Heavy_4": [
+  "breaking75/bfh1_metal_hit_05.ogg",
+  "combat150/01_combat_melee/impact_punch_heavy_003_48kHz_16bit_0.47s_2546df80_s02.wav",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Punch_1": [
+  "combat150/01_combat_melee/impact_punch_medium_000_48kHz_16bit_0.36s_bd322da3_s02.wav",
+  "metal_wood100/metal_hit_03.ogg"
+ ],
+ "SFX_Punch_2": [
+  "combat150/01_combat_melee/impact_punch_medium_001_48kHz_16bit_0.35s_bfeb7339_s02.wav",
+  "metal_wood100/metal_hit_03.ogg"
+ ],
+ "SFX_Punch_3": [
+  "combat150/01_combat_melee/impact_punch_medium_002_48kHz_16bit_0.42s_212c5895_s02.wav",
+  "metal_wood100/metal_hit_03.ogg"
+ ],
+ "SFX_Parry_1": [
+  "breaking75/bfh1_metal_hit_02.ogg",
+  "metal_wood100/metal_sheet_03.ogg"
+ ],
+ "SFX_Parry_2": [
+  "breaking75/bfh1_metal_hit_04.ogg",
+  "metal_wood100/metal_sheet_03.ogg"
+ ],
+ "SFX_Step_1": [
+  "creature80_2/stomp_01.ogg",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Step_2": [
+  "creature80_2/stomp_01.ogg",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Step_3": [
+  "creature80_2/stomp_01.ogg",
+  "metal_wood100/metal_slam_01.ogg"
+ ],
+ "SFX_Crash_1": [
+  "breaking75/bfh1_rock_breaking_01.ogg",
+  "breaking75/bfh1_rock_falling_03.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "breaking75/bfh1_rock_falling_05.ogg",
+  "breaking75/bfh1_rock_falling_07.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg",
+  "breaking75/bfh1_rock_falling_09.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "metal_wood100/wood_breaking_01.ogg"
+ ],
+ "SFX_Crash_2": [
+  "breaking75/bfh1_rock_breaking_02.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "breaking75/bfh1_rock_falling_07.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "metal_wood100/wood_breaking_02.ogg"
+ ],
+ "SFX_Crash_3": [
+  "breaking75/bfh1_rock_breaking_03.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "breaking75/bfh1_rock_falling_05.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "metal_wood100/wood_breaking_01.ogg"
+ ],
+ "SFX_Crash_4": [
+  "breaking75/bfh1_rock_breaking_01.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_06.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_000_48kHz_16bit_2s_84586419_s04.wav",
+  "metal_wood100/wood_breaking_02.ogg"
+ ],
+ "SFX_Crumble_1": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_03.ogg",
+  "breaking75/bfh1_rock_falling_06.ogg"
+ ],
+ "SFX_Crumble_2": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "breaking75/bfh1_rock_falling_07.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg"
+ ],
+ "SFX_Crumble_3": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "breaking75/bfh1_rock_falling_03.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg"
+ ],
+ "SFX_Crumble_4": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_01.ogg",
+  "breaking75/bfh1_rock_falling_03.ogg",
+  "breaking75/bfh1_rock_falling_06.ogg",
+  "breaking75/bfh1_rock_falling_08.ogg"
+ ],
+ "SFX_RubbleSmall_1": [
+  "breaking75/bfh1_rock_falling_04.ogg"
+ ],
+ "SFX_RubbleSmall_2": [
+  "breaking75/bfh1_rock_falling_06.ogg"
+ ],
+ "SFX_RubbleSmall_3": [
+  "breaking75/bfh1_rock_falling_08.ogg"
+ ],
+ "SFX_RubbleSmall_4": [
+  "breaking75/bfh1_rock_falling_01.ogg"
+ ],
+ "SFX_Thump_1": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_02.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "creature80_2/stomp_01.ogg"
+ ],
+ "SFX_Thump_2": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_03.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "creature80_2/stomp_01.ogg"
+ ],
+ "SFX_Thump_3": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_04.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "creature80_2/stomp_01.ogg"
+ ],
+ "SFX_Thump_4": [
+  "breaking75/bfh1_hit_02.ogg",
+  "breaking75/bfh1_rock_falling_05.ogg",
+  "combat150/03_explosions_destruction/low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav",
+  "creature80_2/stomp_01.ogg"
+ ],
+ "SFX_Roar_1": [
+  "creature80/roar_02.ogg",
+  "monsters_or_beasts/Monsters or Beasts/Beast Growl 2.wav",
+  "monsters_or_beasts/Monsters or Beasts/Demon Growl.wav"
+ ],
+ "SFX_Roar_2": [
+  "creature80_2/roar_04.ogg",
+  "monsters_or_beasts/Monsters or Beasts/Beast Growl 3.wav",
+  "monsters_or_beasts/Monsters or Beasts/Demon Growl.wav"
+ ],
+ "SFX_Roar_3": [
+  "creature80_2/roar_05.ogg",
+  "monsters_or_beasts/Monsters or Beasts/Beast Growl 4.wav",
+  "monsters_or_beasts/Monsters or Beasts/Demon Growl.wav"
+ ],
+ "SFX_Roar_4": [
+  "creature80_2/roar_06.ogg",
+  "monsters_or_beasts/Monsters or Beasts/Beast Growl 5.wav",
+  "monsters_or_beasts/Monsters or Beasts/Demon Growl.wav"
+ ],
+ "SFX_KaijuHurt_1": [
+  "creature80/grunt_01.ogg",
+  "creature80/hurt_03.ogg"
+ ],
+ "SFX_KaijuHurt_2": [
+  "creature80/grunt_02.ogg",
+  "creature80/hurt_04.ogg"
+ ],
+ "SFX_KaijuHurt_3": [
+  "creature80/grunt_03.ogg",
+  "creature80/hurt_05.ogg"
+ ],
+ "SFX_Swing_1": [
+  "swishes/swishes/swish-3.wav",
+  "swishes/swishes/swish-8.wav"
+ ],
+ "SFX_Swing_2": [
+  "swishes/swishes/swish-1.wav",
+  "swishes/swishes/swish-7.wav"
+ ],
+ "SFX_Swing_3": [
+  "swishes/swishes/swish-1.wav",
+  "swishes/swishes/swish-3.wav"
+ ],
+ "SFX_Thruster_1": [
+  "boost_ez.mp3",
+  "explosion2_ez.ogg",
+  "rocket_engine.wav"
+ ],
+ "SFX_Thruster_2": [
+  "boost_ez.mp3",
+  "explosion2_ez.ogg",
+  "rocket_engine.wav"
+ ],
+ "SFX_Boost_Loop": [
+  "rocket_engine.wav"
+ ],
+ "SFX_Boost_Stop": [
+  "rocket_engine.wav"
+ ],
+ "SFX_Missile_1": [
+  "boost_ez.mp3",
+  "rocket_engine.wav"
+ ],
+ "SFX_Missile_2": [
+  "boost_ez.mp3",
+  "rocket_engine.wav"
+ ],
+ "SFX_Beam_Loop": [
+  "combat150/02_combat_ranged/Laser Beam 4_s09.wav"
+ ]
+}

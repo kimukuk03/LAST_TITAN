@@ -18,6 +18,7 @@ namespace CowMeat.Player
             public Transform body;
             public TrailRenderer trail;
             public Light light;
+            public Transform flame;
             public Vector3 pos, dir;
             public float speed, maxSpeed, turnRate, age, life, damage, buildingDamage, delay;
             public Transform target;
@@ -96,7 +97,7 @@ namespace CowMeat.Player
                 light.shadows = LightShadows.None;
 
                 go.SetActive(false);
-                pool[i] = new Missile { go = go, body = go.transform, trail = trail, light = light };
+                pool[i] = new Missile { go = go, body = go.transform, trail = trail, light = light, flame = flame.transform };
             }
         }
 
@@ -135,7 +136,7 @@ namespace CowMeat.Player
             var main = smoke.main;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.playOnAwake = false;
-            main.maxParticles = 600;
+            main.maxParticles = 1500; // R21b: 600 filled up under cannon + boost smoke and silently dropped new puffs
             main.loop = false;
             var em = smoke.emission;
             em.enabled = false;
@@ -161,6 +162,108 @@ namespace CowMeat.Player
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             smoke.Play();
             return smoke;
+        }
+
+        // ---- Revision21b launch burst: its own two pooled systems (fire: additive, smoke: alpha), so the launch effect is
+        // never starved by the shared smoke pool (cannon shots / boosters / damage smoke) and reads at combat-camera distance.
+        private ParticleSystem launchFire, launchSmoke;
+
+        /// <summary>
+        /// Ejection effect for one missile leaving its pod: a white-hot core flash, flame tongues blown back out of the
+        /// nozzle, and a short, dense puff of smoke kicked back along the rack (fades in ~0.6-1 s so a 12-round stream does
+        /// not curtain the screen). <paramref name="strength"/> scales it (1 = one stream missile).
+        /// </summary>
+        public static void LaunchBurst(Vector3 pos, Vector3 dir, float strength = 1f)
+        {
+            var self = Instance;
+            self.EnsureLaunchSystems();
+            dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.up;
+            var ep = new ParticleSystem.EmitParams();
+            // core flash at the pod mouth
+            ep.position = pos + dir * 1.5f;
+            ep.velocity = dir * 6f;
+            ep.startSize = 9f * strength;
+            ep.startLifetime = 0.09f;
+            ep.startColor = new Color(1f, 0.92f, 0.7f, 1f);
+            ep.rotation = Random.Range(0f, 360f);
+            self.launchFire.Emit(ep, 1);
+            // flame tongues blown back out of the nozzle
+            for (int i = 0; i < 4; i++)
+            {
+                ep.position = pos - dir * Random.Range(0.5f, 2f) + Random.insideUnitSphere * 0.6f;
+                ep.velocity = -dir * Random.Range(24f, 42f) + Random.insideUnitSphere * 6f;
+                ep.startSize = Random.Range(3.5f, 6f) * strength;
+                ep.startLifetime = Random.Range(0.1f, 0.18f);
+                ep.startColor = Color.Lerp(new Color(1f, 0.55f, 0.15f, 1f), new Color(1f, 0.85f, 0.45f, 1f), Random.value);
+                ep.rotation = Random.Range(0f, 360f);
+                self.launchFire.Emit(ep, 1);
+            }
+            // ejection smoke: kicked back and out, grows fast, gone within a second
+            // R21b verify pass: bigger and a little greyer - the first values read as a faint wisp against the bright sky
+            for (int i = 0; i < 7; i++)
+            {
+                ep.position = pos - dir * Random.Range(1f, 3f) + Random.insideUnitSphere * 1.5f;
+                ep.velocity = -dir * Random.Range(8f, 15f) + Random.insideUnitSphere * 7f + Vector3.up * Random.Range(1f, 3f);
+                ep.startSize = Random.Range(7f, 11f) * strength;
+                ep.startLifetime = Random.Range(0.6f, 1.0f);
+                float g = Random.Range(0.7f, 0.86f);
+                ep.startColor = new Color(g, g, g * 1.02f, Random.Range(0.7f, 0.9f));
+                ep.rotation = Random.Range(0f, 360f);
+                self.launchSmoke.Emit(ep, 1);
+            }
+        }
+
+        private void EnsureLaunchSystems()
+        {
+            if (launchFire && launchSmoke) return;
+            launchFire = MakeBurstSystem("MissileLaunchFire", 300, true);
+            launchSmoke = MakeBurstSystem("MissileLaunchSmoke", 500, false);
+        }
+
+        private ParticleSystem MakeBurstSystem(string name, int max, bool additive)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.playOnAwake = false;
+            main.maxParticles = max;
+            main.loop = false;
+            var em = ps.emission;
+            em.enabled = false;
+            var shape = ps.shape;
+            shape.enabled = false;
+            var size = ps.sizeOverLifetime;
+            size.enabled = true;
+            size.size = additive
+                ? new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.8f), new Keyframe(0.3f, 1.15f), new Keyframe(1f, 0.4f)))
+                : new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.75f), new Keyframe(0.3f, 1.4f), new Keyframe(1f, 2.0f)));
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var g = new Gradient();
+            if (additive)
+                g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.6f, 0.25f), 0.6f), new GradientColorKey(new Color(0.8f, 0.25f, 0.05f), 1f) },
+                          new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.8f, 0.5f), new GradientAlphaKey(0f, 1f) });
+            else
+                g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.85f, 0.65f), 0f), new GradientColorKey(Color.white, 0.15f), new GradientColorKey(new Color(0.8f, 0.8f, 0.8f), 1f) },
+                          new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.75f, 0.35f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var vel = ps.limitVelocityOverLifetime;
+            vel.enabled = true;
+            vel.dampen = additive ? 0.1f : 0.22f;
+            vel.limit = additive ? 8f : 3f;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            var sh = additive ? Shader.Find("Legacy Shaders/Particles/Additive") : Shader.Find("Legacy Shaders/Particles/Alpha Blended");
+            var mat = new Material(sh ? sh : Shader.Find("Sprites/Default")) { name = name };
+            mat.mainTexture = SoftDisc();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.sortingFudge = additive ? -10f : 0f; // the fire draws over its own smoke
+            ps.Play();
+            return ps;
         }
 
         private static Texture2D SoftDisc()
@@ -228,7 +331,7 @@ namespace CowMeat.Player
                     CombatFX.Play(CombatFX.Sfx.Missile, m.pos, 0.55f, Random.Range(0.95f, 1.15f));
                     // Ignition at the pod: flame flash + a puff of white smoke for every missile of the salvo.
                     CombatFX.Flash(m.pos, new Color(1f, 0.7f, 0.35f), 5f, 25f, 0.06f);
-                    Smoke(m.pos - m.dir * 2f, 3, 4f, -m.dir * 3f);
+                    LaunchBurst(m.pos, m.dir); // R21b: visible fire + ejection smoke (the light flash alone barely showed)
                 }
                 Step(m, dt);
             }
@@ -291,6 +394,15 @@ namespace CowMeat.Player
             m.pos += step;
             m.go.transform.SetPositionAndRotation(m.pos, Quaternion.LookRotation(m.dir));
             if (m.light) m.light.intensity = 2f + Random.value;
+            // R21b: booster ignition - the exhaust flame starts long and bright and settles to cruise in ~0.3 s
+            if (m.flame)
+            {
+                float ign = Mathf.Clamp01(1f - m.age / 0.3f);
+                float flick = 0.9f + 0.2f * Random.value;
+                // verify pass: a slimmer stretch (x1.15 wide / x1.7 long) - the first x1.5 / x2.3 read as flat orange discs up close
+                m.flame.localScale = new Vector3(1.4f * (1f + 0.15f * ign), 1.4f * (1f + 0.15f * ign), 2.6f * (1f + 0.7f * ign) * flick);
+                m.flame.localPosition = new Vector3(0f, 0f, -2.6f - 0.9f * ign);
+            }
         }
 
         private static Vector3 TargetPoint(Missile m)
@@ -333,7 +445,6 @@ namespace CowMeat.Player
                     (hit.GetComponentInParent<CowMeat.City.IDamageable>() ?? h).ApplyDamage(m.damage, point);
                     bool broke = kp && kp.owner && !wasOut && kp.owner.IsDisabled(kp.part);
                     CombatGameManager.ReportHit(true, kp && kp.part != CowMeat.Kaiju.KaijuWeakPoints.Part.Body, broke);
-                    if (PlayerRobotController.Instance) PlayerRobotController.Instance.GainUltimate(m.damage);
                     if (m.partColliders != null && System.Array.IndexOf(m.partColliders, hit) >= 0)
                     {
                         // The locked weak point itself: emphasised hit (bigger flash, blue-white burst, heavy sound).

@@ -8,7 +8,7 @@ namespace CowMeat.Kaiju
 {
     public enum KaijuState { Idle, Chase, ClawWindup, Claw, TailWindup, TailSwing, BeamCharge, BeamLock, BeamFire, Smash, Recover, Stagger, RamWindup, Ram, Dead,
                             SlamWindup, Slam, ThrowPickup, ThrowWindup, Throw, RoarWindup, Roar,
-                            GrabWindup, Grab, GrabHold, GrabThrow, ClawLeftWindup, ClawLeft }
+                            GrabWindup, Grab, GrabHold, GrabThrow, ClawLeftWindup, ClawLeft, Enrage }
 
     /// <summary>
     /// Enemy kaiju AI: Idle -> Chase -> telegraphed attack -> Recover -> Chase.
@@ -186,8 +186,9 @@ namespace CowMeat.Kaiju
         public float r11GrabThrowSpeed = 135f, r11GrabThrowLift = 12f, r11GrabThrowDamping = 0.2f;
         [Tooltip("Heavy flight: max horizontal travel (m) before it brakes (map safety).")]
         public float r11FlightMaxTravel = 280f;
-        [Tooltip("Beam: building / city damage multiplier (pieces and sections; robot damage / tracking unchanged).")]
-        public float r11BeamBuildingMultiplier = 1.75f;
+        [Tooltip("Beam: building / city damage multiplier (pieces and sections; robot damage / tracking unchanged). " +
+                 "Revision12: 1.75 x 1.75 = 3.06 - a wall still stops the beam first, but the spot it rests on opens fast.")]
+        public float r11BeamBuildingMultiplier = 3.0625f;
         [Tooltip("Beam: localized-damage radius around the bite (m) - sustained fire widens the hole.")]
         public float r11BeamHoleRadius = 8f;
         [Tooltip("Debris throw: only rubble at least this big (m, largest side) is picked; else a large spare chunk.")]
@@ -196,6 +197,9 @@ namespace CowMeat.Kaiju
         public float r11DebrisSize = 20f, r11DebrisMaxCarry = 26f;
         [Tooltip("Large debris hit: damage, knockback (m/s), building damage, blast radius.")]
         public float r11DebrisDamage = 170f, r11DebrisKnockback = 70f, r11DebrisBuildingDamage = 1100f, r11DebrisBlastRadius = 20f;
+
+        /// <summary>The firing beam is chewing through cover between it and the robot (HUD hint).</summary>
+        public bool BeamOnCover { get; private set; }
 
         /// <summary>Beam damage ticks applied to the city so far (lab readout).</summary>
         public int BeamCityTicks { get; private set; }
@@ -580,6 +584,7 @@ namespace CowMeat.Kaiju
             if (CombatGameManager.BattleOver) { HaltForBattleEnd(); return; }
             if (CombatGameManager.InputBlocked) return; // title / countdown / pause: no new attack is chosen before the fight
             float dt = Time.deltaTime;
+            if (enragePending) TryBeginEnrage(); // Revision13: waits for a stun to end
 
             if (Time.time >= nextTargetSearch || (Target && Target.IsDead))
             {
@@ -594,6 +599,7 @@ namespace CowMeat.Kaiju
 
             Vector3 horizontal = extraMove;
             if (State == KaijuState.Idle || State == KaijuState.Chase) horizontal += UpdateChase(dt);
+            else if (State == KaijuState.Recover && r21Tempo) horizontal += RecoverDrift(dt); // Revision21: no frozen rests
             if (pushVel.sqrMagnitude > 0.01f)
             {
                 horizontal += pushVel;
@@ -623,7 +629,7 @@ namespace CowMeat.Kaiju
                 cc.Move((horizontal + Vector3.up * verticalVel) * dt);
                 UpdateStuck(horizontal, before, dt);
             }
-            if (rig) rig.walk = State == KaijuState.Chase ? Mathf.Clamp01(new Vector3(cc.velocity.x, 0f, cc.velocity.z).magnitude / Mathf.Max(0.01f, walkSpeed) + 0.1f) : 0f;
+            if (rig) rig.walk = State == KaijuState.Chase || (r21Tempo && State == KaijuState.Recover) ? Mathf.Clamp01(new Vector3(cc.velocity.x, 0f, cc.velocity.z).magnitude / Mathf.Max(0.01f, walkSpeed) + 0.1f) : 0f;
         }
 
         // ------------------------------------------------------------------ chase + decision
@@ -640,7 +646,7 @@ namespace CowMeat.Kaiju
             Vector3 to = Flat(Target.transform.position - transform.position);
             float dist = to.magnitude;
             float angle = Vector3.Angle(transform.forward, to);
-            TurnToward(to, turnSpeed, dt);
+            TurnToward(to, turnSpeed * (r21Tempo && angle > 60f ? r21TurnBoost : 1f), dt); // R21: swings round faster to a flank
             if (!autoAttack) return Vector3.zero; // attack lab: attacks only on request
 
             // --- attack choice
@@ -654,6 +660,7 @@ namespace CowMeat.Kaiju
             // pressed against one does the body push damage it (weakly). Staying blocked -> obstacle attack (UpdateStuck).
             if (dist <= stopDistance || angle > 75f) return Vector3.zero;
             float speed = walkSpeed * MoveFactor * Mathf.Clamp01(1.2f - angle / 75f); // disabled legs: slower
+            if (r21Tempo && (dist > midRange || (tacticalAI && fleeTimer >= fleeTime))) speed *= r21PursuitScale; // R21: pursuit stride
             if (BlockedByBuilding && Time.time >= nextPloughTime)
             {
                 nextPloughTime = Time.time + ploughInterval;
@@ -1312,7 +1319,9 @@ namespace CowMeat.Kaiju
             // --- fire: the beam leaves the orb at the mouth and keeps tracking the robot at beamTrackDegPerSec
             // (head + upper body turn; the body stays planted unless the head would twist past its limit).
             State = KaijuState.BeamFire;
+            BeamOnCover = false;
             beam.BeginFire(OrbPoint(beamOrbSize));
+            BgmDirector.Duck(0.6f, 0.35f); // Revision14: the beam cuts in over the music
             float nextTick = 0f;
             float lastDist = beamLength;
             bool impactVisible = false;
@@ -1358,6 +1367,9 @@ namespace CowMeat.Kaiju
                         lastDist = robotDist;
                         impactVisible = true;
                     }
+                    // Revision14 (HUD hint): the beam is aimed at the robot but a building in between takes it
+                    BeamOnCover = r.stopped && !(robotDist >= 0f) && HasTarget()
+                                  && Vector3.Angle(dir, TargetPoint() - origin) < 8f && Vector3.Distance(origin, TargetPoint()) > lastDist + 5f;
                 }
                 beam.ShowBeam(origin, origin + dir * lastDist, impactVisible);
                 yield return null;
@@ -1504,6 +1516,7 @@ namespace CowMeat.Kaiju
                         NotifyRobotKnockback();
                     }
                     h.ApplyDamage(ramDamage, point);
+                    BgmDirector.Duck(0.58f, 0.15f); // Revision14
                     if (FirstContactTime < 0f) FirstContactTime = Time.time;
                     DebugContact?.Invoke(point);
                     CombatFX.Hit(point, new Color(1f, 0.4f, 0.15f), 2f, CombatFX.Sfx.Heavy);
@@ -1617,7 +1630,7 @@ namespace CowMeat.Kaiju
         {
             State = KaijuState.Recover;
             if (rig) rig.redFlash = 0f;
-            yield return new WaitForSeconds(Random.Range(min, max));
+            yield return new WaitForSeconds(Random.Range(min, max) * RestScale * R21RestFactor(max)); // Revision13: shorter rests when enraged
             State = KaijuState.Chase;
         }
 
@@ -1712,6 +1725,7 @@ namespace CowMeat.Kaiju
         public void Stun(float seconds, Vector3 pushDir, float pushSpeed, float headDown, bool knockDown)
         {
             if (State == KaijuState.Dead) return;
+            if (DeferStunDuringEnrage(seconds, pushDir, pushSpeed, headDown, knockDown)) return; // Revision13: after the roar
             bool wasBeam = IsBeamActive;
             StopAllCoroutines();
             extraMove = Vector3.zero;
@@ -1789,6 +1803,7 @@ namespace CowMeat.Kaiju
         {
             if (State == KaijuState.Dead) return;
             if (rig) rig.Hit(amount / 150f);
+            CheckEnrage(); // Revision13 phase 2
             recentDamage += amount;
             staggerAccum += amount;
             staggerDecayTime = Time.time + 1.5f;

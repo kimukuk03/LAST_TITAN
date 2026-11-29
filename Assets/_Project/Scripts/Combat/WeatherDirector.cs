@@ -57,7 +57,18 @@ namespace CowMeat.Combat
             fogColor = new Color(0.34f, 0.36f, 0.4f), fogDensity = 0.0024f,
             cloudColor = new Color(0.36f, 0.37f, 0.4f), cloudShade = new Color(0.18f, 0.19f, 0.21f), cloudOpacity = 1f, cloudCoverage = 1f,
         };
+        [Tooltip("Revision15 title screen only: dusk before the defence - low warm sun under a heavy deck, cool shadows, " +
+                 "warm haze (bold silhouettes, calm sky behind the menu). Blends to the battle overcast when the title ends.")]
+        public Look titleDusk = new Look
+        {
+            skyTint = new Color(0.3f, 0.32f, 0.4f), ground = new Color(0.2f, 0.18f, 0.17f), exposure = 0.72f, atmosphere = 1.35f,
+            sunIntensity = 0.95f, sunColor = new Color(1f, 0.64f, 0.4f), shadowStrength = 0.8f,
+            ambSky = new Color(0.3f, 0.34f, 0.44f), ambEquator = new Color(0.42f, 0.34f, 0.3f), ambGround = new Color(0.15f, 0.14f, 0.14f),
+            fogColor = new Color(0.46f, 0.39f, 0.37f), fogDensity = 0.0021f,
+            cloudColor = new Color(0.86f, 0.62f, 0.46f), cloudShade = new Color(0.24f, 0.24f, 0.3f), cloudOpacity = 0.95f, cloudCoverage = 0.72f,
+        };
         public float victoryTransition = 4.5f, defeatTransition = 2.5f;
+        private bool titleLook;
 
         [Header("Rain")]
         public float rainRate = 2600f;
@@ -119,6 +130,14 @@ namespace CowMeat.Combat
         private void LateUpdate()
         {
             float udt = Time.unscaledDeltaTime;
+            // Revision15: the title key art gets its own dusk look; leaving the title (same-scene start) blends back
+            bool onTitle = CombatGameManager.OnTitle && Current == Weather.Overcast;
+            if (onTitle != titleLook)
+            {
+                titleLook = onTitle;
+                if (onTitle) { from = to = now = titleDusk; blend = 1f; Apply(now); }
+                else if (Current == Weather.Overcast) { from = now; to = overcast; blend = 0f; blendTime = 1.5f; }
+            }
             if (blend < 1f)
             {
                 blend = Mathf.Min(1f, blend + udt / blendTime);

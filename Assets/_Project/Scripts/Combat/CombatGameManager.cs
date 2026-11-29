@@ -52,6 +52,10 @@ namespace CowMeat.Combat
         private static bool introOnce;     // set by the prologue: play the last-titan entrance (BattleIntro) first
         /// <summary>Victory / defeat reached: robot skills stop and no new ones start.</summary>
         public static bool BattleOver => current && current.State != Result.Fighting;
+        /// <summary>The battle scene's manager (null in labs / the prologue). Read-only access for the BGM director.</summary>
+        public static CombatGameManager Current => current;
+        /// <summary>The title screen is up (no music yet).</summary>
+        public static bool OnTitle => current && current.phase == Phase.Title;
         /// <summary>No player input: title, countdown, pause, or battle over.</summary>
         public static bool InputBlocked => current && (current.phase != Phase.Playing || current.State != Result.Fighting);
         /// <summary>A menu / result screen is up: the camera keeps the cursor free.</summary>
@@ -80,7 +84,7 @@ namespace CowMeat.Combat
         private readonly List<DestructibleStructure> subscribedStructures = new List<DestructibleStructure>();
 
         // HUD state (smoothed / reactive values)
-        private float boostShown = 1f, robotShown = 1f, robotGhost = 1f, kaijuShown = 1f, kaijuGhost = 1f, ultShown;
+        private float boostShown = 1f, robotShown = 1f, robotGhost = 1f, kaijuShown = 1f, kaijuGhost = 1f;
         private float robotGhostHold, kaijuGhostHold;
         private float robotHitTime = -99f, robotHitStrength, bigHitTime = -99f;
         private float warnTime = -99f;
@@ -132,6 +136,7 @@ namespace CowMeat.Combat
             }
             if (player && player.IsDead) End(Result.Defeat, EndCause.RobotDestroyed);
             else if (kaiju && kaiju.IsDead) End(Result.Victory, EndCause.KaijuDefeated);
+            InitR14(); // Revision14 hints / phase-2 HUD
         }
 
         private void OnDisable()
@@ -143,6 +148,7 @@ namespace CowMeat.Combat
             foreach (var s in subscribedStructures) if (s) s.Changed -= OnStructureChanged;
             subscribedBuildings.Clear();
             subscribedStructures.Clear();
+            OnDestroyR14();
             if (Time.timeScale < 1f) Time.timeScale = 1f;
             AudioListener.pause = false;
         }
@@ -509,6 +515,7 @@ namespace CowMeat.Combat
             float now = Time.unscaledTime;
             float udt = Time.unscaledDeltaTime;
             UpdateQa(now, udt);
+            UpdateR14();
 
             if (phase == Phase.Countdown)
             {
@@ -593,7 +600,7 @@ namespace CowMeat.Combat
                 case KaijuState.ClawWindup: return "CLAW STRIKE";
                 case KaijuState.ClawLeftWindup: return "CLAW STRIKE";
                 case KaijuState.TailWindup: return "TAIL SWEEP";
-                case KaijuState.BeamCharge: return "BEAM CHARGING  -  TAKE COVER / DASH";
+                case KaijuState.BeamCharge: return "BEAM CHARGING  -  KEEP MOVING";
                 case KaijuState.BeamLock: return "BEAM LOCKED  -  DASH NOW!";
                 case KaijuState.RamWindup: return "BODY SLAM";
                 case KaijuState.SlamWindup: return "GROUND SLAM";
@@ -604,7 +611,13 @@ namespace CowMeat.Combat
             return "";
         }
 
-        /// <summary>Kaiju state edges: warning beep + HUD text on telegraphs, whoosh on swings, roars, pained stagger.</summary>
+        [Tooltip("Revision19: the UI alarm beep on every kaiju attack telegraph (claw / tail / slam / body slam / debris / " +
+                 "beam / grab / roar). Off: the HUD warning text and the kaiju's own attack sounds announce it.")]
+        public bool telegraphBeep = false;
+        /// <summary>Telegraphs shown so far (labs: proves the warning text still fires without the beep).</summary>
+        public static int TelegraphCount { get; private set; }
+
+        /// <summary>Kaiju state edges: HUD text on telegraphs (no beep since Revision19), whoosh on swings, roars, pained stagger.</summary>
         private void PollKaiju()
         {
             if (!kaijuCtrl) return;
@@ -617,7 +630,10 @@ namespace CowMeat.Combat
                 {
                     warnText = TelegraphName(s);
                     warnTime = Time.unscaledTime;
-                    CombatFX.PlayUI(CombatFX.Sfx.Alarm, 0.45f, s == KaijuState.BeamCharge || s == KaijuState.GrabWindup ? 1.15f : 1f);
+                    // Revision19: no artificial warning beep on attack telegraphs any more (the HUD text stays; the
+                    // kaiju's own snarl / swing / charge sounds announce the attack). telegraphBeep = true restores it.
+                    if (telegraphBeep) CombatFX.PlayUI(CombatFX.Sfx.Alarm, 0.45f, s == KaijuState.BeamCharge || s == KaijuState.GrabWindup ? 1.15f : 1f);
+                    TelegraphCount++;
                     if (s == KaijuState.ClawWindup || s == KaijuState.SlamWindup || s == KaijuState.GrabWindup)
                         CombatFX.Play(CombatFX.Sfx.Roar, at, 0.45f, 1.35f); // short snarl
                 }
@@ -698,6 +714,9 @@ namespace CowMeat.Combat
         private void OnKaijuDamaged(float amount, Vector3 point)
         {
             if (amount >= 500f) bigHitTime = Time.unscaledTime; // ultimate-class hit: short white flash
+            // Revision18: a pained groan on real blows (cannon 120, Q 220, charge punch...) - not on minigun rounds or
+            // missiles; CombatFX rate-limits it to one per 0.5 s, recorded bank only
+            if (amount >= 90f && kaiju && !kaiju.IsDead) CombatFX.Play(CombatFX.Sfx.KaijuHurt, kaiju.transform.position + Vector3.up * 45f, 0.85f);
         }
 
         private IEnumerator DeathSounds(Vector3 at)
@@ -770,7 +789,6 @@ namespace CowMeat.Combat
             if (robot)
             {
                 boostShown = Mathf.Lerp(boostShown, robot.Boost01, k);
-                ultShown = Mathf.Lerp(ultShown, robot.Ultimate01, k);
             }
             if (player) Track(player.Ratio, ref robotShown, ref robotGhost, ref robotGhostHold, udt);
             if (kaiju) Track(kaiju.Ratio, ref kaijuShown, ref kaijuGhost, ref kaijuGhostHold, udt);
@@ -831,6 +849,7 @@ namespace CowMeat.Combat
             GUIStyle S(int size, FontStyle fs = FontStyle.Bold, TextAnchor a = TextAnchor.MiddleLeft)
             {
                 var st = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = fs, alignment = a, clipping = TextClipping.Overflow, wordWrap = false };
+                st.font = HudText.Font; // Revision21b: hinted OS screen font (null = built-in)
                 st.normal.textColor = Color.white;
                 return st;
             }
@@ -842,7 +861,7 @@ namespace CowMeat.Combat
             huge = S(150, FontStyle.Bold, TextAnchor.MiddleCenter);
             gradeStyle = S(120, FontStyle.Bold, TextAnchor.MiddleCenter);
             keyStyle = S(26, FontStyle.Bold, TextAnchor.UpperLeft);
-            button = new GUIStyle(GUI.skin.button) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            button = new GUIStyle(GUI.skin.button) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, font = HudText.Font };
             button.normal.background = btnNormal;
             button.hover.background = btnHover;
             button.active.background = btnActive;
@@ -851,22 +870,117 @@ namespace CowMeat.Combat
             button.border = new RectOffset(0, 0, 0, 0);
         }
 
+        // ------------------------------------------------------------------ Revision21: crisp GUI
+        // The HUD is laid out on a 1920x1080 canvas and scaled with GUI.matrix. Scaled that way, a font is rasterised at
+        // its canvas size and then shrunk (soft glyphs; the 2 px drop shadow became a second, offset copy of every word)
+        // and 1 px lines land on half pixels (smeared). Now: text is drawn in screen space at the real pixel size with a
+        // 1 px shadow, rectangles are snapped to whole screen pixels, buttons go through CrispButton.
+
+        /// <summary>The GUI matrix is a plain scale (+ offset) - no rotation (rotated drawing keeps the old path).</summary>
+        private static bool PlainScale(Matrix4x4 m) => Mathf.Abs(m.m01) < 1e-5f && Mathf.Abs(m.m10) < 1e-5f;
+
+        /// <summary>Canvas rect -> screen rect with its edges on whole pixels.</summary>
+        private static Rect DeviceRect(Rect r, Matrix4x4 m)
+        {
+            float x0 = Mathf.Round(m.m00 * r.xMin + m.m03), x1 = Mathf.Round(m.m00 * r.xMax + m.m03);
+            float y0 = Mathf.Round(m.m11 * r.yMin + m.m13), y1 = Mathf.Round(m.m11 * r.yMax + m.m13);
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
         private void Fill(Rect r, Color c)
         {
             var o = GUI.color;
             GUI.color = c;
-            GUI.DrawTexture(r, white);
+            var m = GUI.matrix;
+            if (PlainScale(m) && r.width > 0f && r.height > 0f && m.m00 > 0f && m.m11 > 0f)
+            {
+                // snap to whole screen pixels; a hairline stays at least 1 px, a sliver under 0.35 px is not drawn
+                float x0 = m.m00 * r.xMin + m.m03, x1 = m.m00 * r.xMax + m.m03, y0 = m.m11 * r.yMin + m.m13, y1 = m.m11 * r.yMax + m.m13;
+                if (x1 - x0 < 0.35f || y1 - y0 < 0.35f) { GUI.color = o; return; }
+                float rx0 = Mathf.Round(x0), rx1 = Mathf.Round(x1), ry0 = Mathf.Round(y0), ry1 = Mathf.Round(y1);
+                if (rx1 <= rx0) rx1 = rx0 + 1f;
+                if (ry1 <= ry0) ry1 = ry0 + 1f;
+                GUI.DrawTexture(new Rect((rx0 - m.m03) / m.m00, (ry0 - m.m13) / m.m11, (rx1 - rx0) / m.m00, (ry1 - ry0) / m.m11), white);
+            }
+            else GUI.DrawTexture(r, white);
             GUI.color = o;
         }
 
         private void Text(Rect r, string s, GUIStyle st, Color c)
         {
-            var o = st.normal.textColor;
-            st.normal.textColor = new Color(0f, 0f, 0f, 0.7f * c.a);
-            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), s, st);
-            st.normal.textColor = c;
-            GUI.Label(r, s, st);
-            st.normal.textColor = o;
+            var m = GUI.matrix;
+            if (!PlainScale(m))
+            {
+                // rotated drawing: the old path (IMGUI handles the matrix)
+                var o0 = st.normal.textColor;
+                st.normal.textColor = new Color(0f, 0f, 0f, 0.5f * c.a);
+                GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), s, st);
+                st.normal.textColor = c;
+                GUI.Label(r, s, st);
+                st.normal.textColor = o0;
+                return;
+            }
+            // Revision21b: screen space, real pixel size (with a readability floor), glyph origin on a whole pixel
+            int fs0 = st.fontSize;
+            var dr = new Rect(m.m00 * r.x + m.m03, m.m11 * r.y + m.m13, m.m00 * r.width, m.m11 * r.height);
+            int px = HudText.PixelSize(fs0, m.m00);
+            st.fontSize = px;
+            GUI.matrix = Matrix4x4.identity;
+            HudText.Draw(dr, s, st, c, HudText.ShadowAlpha(px), px >= 34 ? 2 : 1);
+            GUI.matrix = m;
+            st.fontSize = fs0;
+        }
+
+        /// <summary>Text with a dark outline (readable on any colour), drawn at screen resolution.</summary>
+        private void OutlinedText(Rect r, string s, GUIStyle st, Color fg, Color outline, float px = 2f)
+        {
+            var m = GUI.matrix;
+            int fs0 = st.fontSize;
+            if (!PlainScale(m)) { Text(r, s, st, fg); return; }
+            var dr = new Rect(m.m00 * r.x + m.m03, m.m11 * r.y + m.m13, m.m00 * r.width, m.m11 * r.height);
+            st.fontSize = HudText.PixelSize(fs0, m.m00);
+            GUI.matrix = Matrix4x4.identity;
+            HudText.DrawOutlined(dr, s, st, fg, outline, Mathf.Max(1, Mathf.RoundToInt(px * m.m00)));
+            GUI.matrix = m;
+            st.fontSize = fs0;
+        }
+
+        /// <summary>A canvas rect moved / sized so its edges fall on whole screen pixels (for HUD textures).</summary>
+        private static Rect SnapRect(Rect r)
+        {
+            var m = GUI.matrix;
+            if (!PlainScale(m) || m.m00 <= 0f || m.m11 <= 0f) return r;
+            var d = DeviceRect(r, m);
+            return new Rect((d.x - m.m03) / m.m00, (d.y - m.m13) / m.m11, Mathf.Max(1f, d.width) / m.m00, Mathf.Max(1f, d.height) / m.m11);
+        }
+
+        /// <summary>
+        /// Revision21b: canvas rect whose screen origin is on a whole pixel and whose screen size is exactly w x h pixels -
+        /// a HUD texture made at that size is then drawn 1:1 (no resampling blur).
+        /// </summary>
+        private static Rect PixelRect(float x, float y, int w, int h)
+        {
+            var m = GUI.matrix;
+            if (!PlainScale(m) || m.m00 <= 0f || m.m11 <= 0f) return new Rect(x, y, w, h);
+            float dx = Mathf.Round(m.m00 * x + m.m03), dy = Mathf.Round(m.m11 * y + m.m13);
+            return new Rect((dx - m.m03) / m.m00, (dy - m.m13) / m.m11, w / m.m00, h / m.m11);
+        }
+
+        /// <summary>Screen pixels for a canvas length at the current GUI scale.</summary>
+        private static int DevPx(float canvas) => Mathf.Max(1, Mathf.RoundToInt(canvas * Mathf.Abs(GUI.matrix.m00)));
+
+        /// <summary>GUI.Button drawn at screen resolution (crisp label, pixel-aligned plate).</summary>
+        private bool CrispButton(Rect r, string text, GUIStyle st)
+        {
+            var m = GUI.matrix;
+            if (!PlainScale(m)) return GUI.Button(r, text, st);
+            int fs0 = st.fontSize;
+            st.fontSize = HudText.PixelSize(fs0, m.m00);
+            GUI.matrix = Matrix4x4.identity;
+            bool hit = GUI.Button(DeviceRect(r, m), text, st);
+            GUI.matrix = m;
+            st.fontSize = fs0;
+            return hit;
         }
 
         /// <summary>SF panel: dark glass, hairline frame, bright corner brackets.</summary>
@@ -898,12 +1012,14 @@ namespace CowMeat.Combat
             Fill(new Rect(r.x, r.y, r.width * value, r.height), c);
             Fill(new Rect(r.x, r.y, r.width * value, Mathf.Max(1f, r.height * 0.3f)), new Color(1f, 1f, 1f, 0.18f));
             for (int i = 1; i < 10; i++) Fill(new Rect(r.x + r.width * i * 0.1f - 1, r.y, 1, r.height), new Color(0f, 0f, 0f, 0.35f));
-            if (!string.IsNullOrEmpty(left)) Text(new Rect(r.x + 8, r.y, r.width - 16, r.height), left, st, Color.white);
+            // final polish: captions with a 1 px dark outline - plain white over the yellow / amber fill hid the first digit
+            var outline = new Color(0f, 0f, 0f, 0.8f);
+            if (!string.IsNullOrEmpty(left)) OutlinedText(new Rect(r.x + 8, r.y, r.width - 16, r.height), left, st, Color.white, outline, 1f);
             if (!string.IsNullOrEmpty(right))
             {
                 var a = st.alignment;
                 st.alignment = TextAnchor.MiddleRight;
-                Text(new Rect(r.x + 8, r.y, r.width - 16, r.height), right, st, Color.white);
+                OutlinedText(new Rect(r.x + 8, r.y, r.width - 16, r.height), right, st, Color.white, outline, 1f);
                 st.alignment = a;
             }
         }
@@ -1000,7 +1116,7 @@ namespace CowMeat.Combat
             Color cityCol = cityDanger >= 0.8f ? Color.Lerp(Red, new Color(1f, 0.6f, 0.5f), 0.5f + 0.5f * Mathf.Sin(now * 8f))
                           : cityDanger >= 0.6f ? Amber : new Color(1f, 0.85f, 0.35f);
             Panel(tr, cityDanger >= 0.6f ? cityCol : Cyan);
-            Text(new Rect(tr.x + 14, tr.y + 6, 200, 18), "CITY DAMAGE", tiny, new Color(Cyan.r, Cyan.g, Cyan.b, 0.9f));
+            Text(new Rect(tr.x + 14, tr.y + 5, 200, 18), "CITY DAMAGE", new GUIStyle(tiny) { fontStyle = FontStyle.Bold }, new Color(Cyan.r, Cyan.g, Cyan.b, 0.95f));
             float cityDmg = city ? city.DamageRatio : 0f;
             int collapsed = city ? Mathf.Max(0, city.CollapsedCount - startCollapsed) : 0;
             Gauge(new Rect(tr.x + 14, tr.y + 26, tr.width - 28, 20), cityDanger, cityDanger, cityCol, $"{cityDmg * 100f:0.0}%", $"LIMIT {cityLossLimit * 100f:0}%");
@@ -1008,16 +1124,8 @@ namespace CowMeat.Combat
             var gs = new GUIStyle(small) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold };
             Text(new Rect(tr.x + 14, tr.y + 52, tr.width - 28, 20), $"GRADE  {LiveGrade}", gs, GradeColor(LiveGrade));
 
-            // ---- top-centre: kaiju HP
-            float kw = Mathf.Min(880f, W - 2f * (M + 360f + 30f));
-            var kr = new Rect((W - kw) * 0.5f, 40, kw, 24);
-            if (kaiju)
-            {
-                Text(new Rect(kr.x, 16, kw, 22), "KAIJU", label, new Color(1f, 0.55f, 0.45f));
-                var rs = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
-                Text(new Rect(kr.x, 16, kw, 22), $"{Mathf.CeilToInt(kaiju.CurrentHealth)} / {kaiju.MaxHealth:0}", rs, Color.white);
-                Gauge(kr, kaijuShown, kaijuGhost, new Color(0.85f, 0.18f, 0.14f), null, null);
-            }
+            // ---- top-centre: kaiju HP (Revision21b: segmented HUD bar, HudR16.DrawKaijuBar)
+            if (kaiju) DrawKaijuBar(now);
 
             // ---- centre notices (separate rows: never overlap)
             if (State == Result.Fighting && phase == Phase.Playing)
@@ -1070,77 +1178,17 @@ namespace CowMeat.Combat
                 DrawHitMarkers(cx, cy, now);
             }
 
-            // ---- bottom-left: robot status + skills
-            if (player)
+            // ---- Revision16: Q BOOST STRIKE (bottom left), BOOST ENERGY (bottom centre), status line above it
+            // (the old HP / BOOST / ULTIMATE / Q F X panel was removed with the X ultimate)
+            if (player && robot)
             {
-                float shake = hitAge < 0.35f ? Mathf.Sin(now * 90f) * 7f * (1f - hitAge / 0.35f) * (0.4f + robotHitStrength) : 0f;
-                // Revision06: no HP bar here (the titan silhouette bottom-right shows HP); the rows move up.
-                float off = hudRevision6 ? 40f : 0f;
-                var bl = new Rect(M + shake, H - 232 + off, 480, 210 - off);
-                Panel(bl, hitAge < 0.35f ? Color.Lerp(Cyan, Red, 1f - hitAge / 0.35f) : Cyan);
-                Text(new Rect(bl.x + 14, bl.y + 8, 200, 18), "MECH STRIKER", tiny, new Color(Cyan.r, Cyan.g, Cyan.b, 0.9f));
-                if (!hudRevision6)
-                {
-                    var hs = new GUIStyle(small) { alignment = TextAnchor.MiddleRight };
-                    Text(new Rect(bl.x + 14, bl.y + 8, bl.width - 28, 18), $"{Mathf.CeilToInt(player.CurrentHealth)} / {player.MaxHealth:0}", hs, Color.white);
-                    Color hpCol = player.Ratio < 0.3f ? Color.Lerp(Red, new Color(1f, 0.55f, 0.45f), 0.5f + 0.5f * Mathf.Sin(now * 9f))
-                                : new Color(0.2f, 0.72f, 1f);
-                    Gauge(new Rect(bl.x + 14, bl.y + 30, bl.width - 28, 26), robotShown, robotGhost, hpCol, "HP", null, label);
-                }
-
-                if (robot)
-                {
-                    // BOOST
-                    bool locked = robot.BoostLocked;
-                    bool low = !locked && robot.Boost01 < 0.25f;
-                    Color bc = locked ? (Mathf.Repeat(now * 2.5f, 1f) < 0.5f ? new Color(0.8f, 0.18f, 0.12f) : new Color(0.5f, 0.1f, 0.08f))
-                             : low ? Color.Lerp(new Color(1f, 0.3f, 0.15f), Amber, 0.5f + 0.5f * Mathf.Sin(now * 12f))
-                             : robot.IsUsingBoost ? new Color(1f, 0.78f, 0.3f) : Amber;
-                    var br = new Rect(bl.x + 14, bl.y + 66 - off, bl.width - 28, 18);
-                    Gauge(br, boostShown, boostShown, bc, locked ? "BOOST  OVERHEAT" : "BOOST", locked ? "RECHARGING" : $"{Mathf.CeilToInt(robot.Boost)}", tiny);
-                    if (locked) Fill(new Rect(br.x + br.width * robot.BoostRestart01 - 1, br.y - 3, 2, br.height + 6), new Color(1f, 1f, 1f, 0.85f));
-
-                    // ULTIMATE
-                    bool ready = robot.UltimateReady;
-                    var ur = new Rect(bl.x + 14, bl.y + 92 - off, bl.width - 28, 18);
-                    Color uc = ready ? Color.Lerp(new Color(1f, 0.5f, 0.1f), new Color(1f, 0.95f, 0.5f), 0.5f + 0.5f * Mathf.Sin(now * 8f)) : new Color(0.85f, 0.42f, 0.12f);
-                    Gauge(ur, ultShown, ultShown, uc, ready ? "ULTIMATE  READY  [X]" : "ULTIMATE", ready ? "" : $"{Mathf.FloorToInt(robot.Ultimate01 * 100f)}%", tiny);
-                    if (ready) Fill(new Rect(ur.x - 2, ur.y - 2, ur.width + 4, 2), new Color(1f, 0.9f, 0.4f, 0.6f + 0.4f * Mathf.Sin(now * 8f)));
-
-                    // Skill slots Q F X
-                    bool canAct = !robot.IsKnockedBack && !robot.IsGrabbed && !robot.IsDead && !InputBlocked;
-                    bool busy = robot.UltimateActive || robot.IsCharging;
-                    float sw = (bl.width - 28 - 2 * 8) / 3f;
-                    float sy = bl.y + 122 - off;
-                    var sh = 74f;
-                    Slot(new Rect(bl.x + 14, sy, sw, sh), "Q", robot.IsUppercutHolding ? "THRUST" : "UPPERCUT", robot.BoostPunchCooldown01, robot.BoostPunchCooldownLeft,
-                         canAct && !busy && !robot.BoostLocked && robot.Boost >= robot.boostPunchCost, robot.IsBoostPunching && !robot.UltimateActive, Amber,
-                         !robot.BoostLocked && robot.Boost < robot.boostPunchCost ? "BOOST" : null);
-                    if (robot.rapidMissiles) // ammo rack: shows missiles left; dims only when the rack is empty
-                        Slot(new Rect(bl.x + 14 + (sw + 8), sy, sw, sh), "F", robot.IsMissileAiming ? "AIMING" : "MISSILES",
-                             robot.MissileAmmo == 0 ? 1f - robot.MissileReload01 : 0f, 0f,
-                             canAct && !robot.UltimateActive && robot.MissileAmmo > 0, robot.IsMissileAiming, new Color(1f, 0.85f, 0.3f),
-                             $"{robot.MissileAmmo}/{robot.missileMaxAmmo}");
-                    else
-                        Slot(new Rect(bl.x + 14 + (sw + 8), sy, sw, sh), "F", robot.IsMissileAiming ? "AIMING" : "MISSILES", robot.MissileCooldown01, robot.MissileCooldownLeft,
-                             canAct && !robot.UltimateActive, robot.IsMissileAiming, new Color(1f, 0.85f, 0.3f));
-                    Slot(new Rect(bl.x + 14 + (sw + 8) * 2, sy, sw, sh), "X", "ULTIMATE", ready ? 0f : 1f - robot.Ultimate01, 0f,
-                         canAct && ready && !robot.IsCharging, robot.UltimateActive, new Color(1f, 0.6f, 0.2f),
-                         ready ? "READY" : $"{Mathf.FloorToInt(robot.Ultimate01 * 100f)}%", ready);
-
-                    // Status line above the panel (charge / grabbed / knocked back)
-                    string status = robot.IsGrabbed ? "GRABBED!" : robot.IsKnockedBack ? "KNOCKED BACK" : robot.IsCharging ? $"CHARGE  {Mathf.RoundToInt(robot.ChargeLevel01 * 100f)}%"
-                                  : robot.IsMissileAiming ? (robot.rapidMissiles ? RapidAimStatus(robot) : MissileAimStatus(robot)) : robot.IsQIgniting ? $"BOOSTER IGNITION  {Mathf.RoundToInt(robot.QIgnition01 * 100f)}%  -  HOLD Q"
-                                  : robot.IsUppercutHolding ? (robot.qContactStrike ? "BOOSTER THRUST  -  STRIKES ON CONTACT" : "BOOSTER THRUST  -  RELEASE Q: UPPERCUT") : null;
-                    if (status != null) Text(new Rect(bl.x + 4, bl.y - 30, 400, 26), status, label, robot.IsGrabbed || robot.IsKnockedBack ? Red : Cyan);
-                    // Debug mode tag (F9): small, top edge of the panel
-                    if (robot.DebugInfiniteUltimate)
-                        Text(new Rect(bl.x + bl.width - 300, bl.y - 26, 290, 22), "DEBUG MODE  -  INFINITE ULTIMATE  [F9]", new GUIStyle(tiny) { alignment = TextAnchor.MiddleRight },
-                             new Color(1f, 0.35f, 0.9f, 0.9f));
-                }
+                DrawQHud(now, robot);
+                DrawBoostHud(now, robot);
+                DrawStatusLine(robot);
             }
 
             if (hudRevision6) DrawHudR6(now, robot, hitAge);
+            DrawR14(now, robot); // Revision14: hints, phase-2 bar, cannon status / hit marker
 
             // ---- bottom-right hint (bottom centre with the Revision06 titan panel in that corner)
             if (phase == Phase.Playing && State == Result.Fighting)
@@ -1155,75 +1203,184 @@ namespace CowMeat.Combat
             }
         }
 
+        // ------------------------------------------------------------------ Revision21 controls card (title + pause)
+
+        /// <summary>Size of the controls card (canvas units); the title and the pause screen place the same card.</summary>
+        private static readonly Vector2 ControlsSize = new Vector2(920f, 448f);
+
+        /// <summary>
+        /// Revision21 controls card, one design for the title and the pause menu: bigger and grouped instead of one long
+        /// list - MOVEMENT and COMBAT side by side (key cap + what it does, 18 px text, 46 px rows), SYSTEM and OBJECTIVE
+        /// in a strip underneath.
+        /// </summary>
         private void DrawControls(Rect r)
         {
             Panel(r, Cyan);
-            Text(new Rect(r.x + 18, r.y + 10, r.width, 24), "CONTROLS", label, Cyan);
-            string[] rows =
+            Fill(r, new Color(0.01f, 0.025f, 0.045f, 0.62f)); // more solid than the HUD glass: it is read, not glanced at
+            Text(new Rect(r.x + 30, r.y + 18, 400, 36), "CONTROLS", new GUIStyle(label) { fontSize = 28 }, Color.white);
+            Fill(new Rect(r.x + 30, r.y + 60, r.width - 60, 1), new Color(Cyan.r, Cyan.g, Cyan.b, 0.4f));
+
+            float gap = 44f, colW = (r.width - 60f - gap) * 0.5f;
+            float x1 = r.x + 30f, x2 = x1 + colW + gap, y0 = r.y + 78f;
+            ControlsGroup(x1, y0, colW, "MOVEMENT", Cyan, new[]
             {
                 "WASD", "Move",
+                "Shift", "Boost dash",
+                "Space", "Jump  /  hold: hover",
                 "Mouse", "Aim camera",
-                "Shift (hold)", "Boost dash",
-                "Space / hold", "Jump / hover",
-                "LMB", "Punch combo  (hold: Charge Punch)",
-                "RMB (hold)", "Twin minigun",
-                "Q (hold)", "Booster thrust (breaks through buildings), release: uppercut",
-                "F (hold)", CowMeat.Player.PlayerRobotController.Instance && CowMeat.Player.PlayerRobotController.Instance.rapidMissiles
-                            ? "Missile aim: cursor on a marker 0.2 s locks, missiles stream (12 max)"
-                            : "Missile aim: lock weak points (several), release: 12 missiles",
-                "X", "Ultimate (when READY)",
-                "F9", "Debug: infinite ultimate (test)",
-                "Esc", "Pause",
-            };
-            float y = r.y + 44;
-            for (int i = 0; i < rows.Length; i += 2)
+            });
+            ControlsGroup(x2, y0, colW, "COMBAT", Amber, new[]
             {
-                Text(new Rect(r.x + 18, y, 140, 22), rows[i], new GUIStyle(small) { fontStyle = FontStyle.Bold }, new Color(1f, 0.8f, 0.4f));
-                Text(new Rect(r.x + 160, y, r.width - 170, 22), rows[i + 1], small, Color.white);
-                y += 25;
-            }
-            Text(new Rect(r.x + 18, r.yMax - 34, r.width - 30, 22), $"Defeat the kaiju.  Keep city damage below {cityLossLimit * 100f:0}%.", small, new Color(1f, 1f, 1f, 0.8f));
+                "LMB", "Punch  /  hold: Charge Punch",
+                "RMB  hold", "Minigun + 20 cm cannons",
+                "Q  hold", "Boost Strike",
+                "F  hold", "Missile lock  /  fire",
+            });
+
+            // SYSTEM / OBJECTIVE strip
+            float sy = y0 + 44f + 4f * 46f + 14f;
+            Fill(new Rect(r.x + 30, sy, r.width - 60, 1), new Color(1f, 1f, 1f, 0.14f));
+            var hs = new GUIStyle(label) { fontSize = 17 };
+            var row = new GUIStyle(small) { fontSize = 18, alignment = TextAnchor.MiddleLeft };
+            Text(new Rect(x1, sy + 14, colW, 22), "SYSTEM", hs, new Color(0.8f, 0.86f, 0.9f));
+            KeyCap(new Rect(x1, sy + 46, 118, 34), "Esc");
+            Text(new Rect(x1 + 134, sy + 46, colW - 134, 34), "Pause  /  this panel", row, Color.white);
+            Text(new Rect(x2, sy + 14, colW, 22), "OBJECTIVE", hs, new Color(1f, 0.8f, 0.45f));
+            Text(new Rect(x2, sy + 42, colW, 22), "Defeat the kaiju", row, Color.white);
+            Text(new Rect(x2, sy + 66, colW, 22), $"Keep city damage below {cityLossLimit * 100f:0}%", row, Color.white);
         }
 
+        private void ControlsGroup(float x, float y, float w, string title, Color accent, string[] rows)
+        {
+            Text(new Rect(x, y, w, 24), title, new GUIStyle(label) { fontSize = 18 }, accent);
+            Fill(new Rect(x, y + 28, 46, 3), accent);
+            var st = new GUIStyle(small) { fontSize = 18, alignment = TextAnchor.MiddleLeft };
+            float ry = y + 44f;
+            for (int i = 0; i + 1 < rows.Length; i += 2)
+            {
+                KeyCap(new Rect(x, ry, 118, 34), rows[i]);
+                Text(new Rect(x + 134, ry, w - 134, 34), rows[i + 1], st, Color.white);
+                ry += 46f;
+            }
+        }
+
+        /// <summary>A key cap: solid dark plate, hairline rim, a darker lip at the bottom, amber key label.</summary>
+        private void KeyCap(Rect r, string key)
+        {
+            Fill(r, new Color(0.07f, 0.12f, 0.17f, 0.96f));
+            var rim = new Color(Cyan.r, Cyan.g, Cyan.b, 0.45f);
+            Fill(new Rect(r.x, r.y, r.width, 1), rim);
+            Fill(new Rect(r.x, r.y, 1, r.height), rim);
+            Fill(new Rect(r.xMax - 1, r.y, 1, r.height), rim);
+            Fill(new Rect(r.x, r.yMax - 3, r.width, 3), new Color(0f, 0f, 0f, 0.5f));
+            Text(new Rect(r.x, r.y - 1, r.width, r.height), key, new GUIStyle(label) { fontSize = 17, alignment = TextAnchor.MiddleCenter }, new Color(1f, 0.86f, 0.55f));
+        }
+
+        // ------------------------------------------------------------------ Revision21 title
+
         /// <summary>
-        /// Title over the live key art (TitleShowcase: low-angle beam clash). Only the top / bottom edges are darkened so
-        /// the scene reads; START sits in the centre on its own dark plate so it stays legible over the flare.
+        /// Revision21 title over the new key art (TitleShowcase: over the titan's shoulder, the kaiju looming ahead). The
+        /// menu is a left-hand column on calm dark (a soft shade from the left edge; the art on the right stays clear):
+        /// LAST TITAN, a thin amber rule, then the START plate - the brightest, biggest thing on the screen (amber glass,
+        /// breathing frame, corner brackets) - and CONTROLS / QUIT as quieter outline buttons of the same width.
+        /// CONTROLS opens the shared controls card on the right. Enter / Space still start.
         /// </summary>
         private void DrawTitle()
         {
             float now = Time.unscaledTime;
-            float cx = W * 0.5f;
-            // Edge shading (top for the logo, bottom for the hints) + light vignette.
-            for (int i = 0; i < 24; i++)
+            if (!titleGlow) titleGlow = MakeRadial(96);
+
+            // shade from the left edge (menu side) + quiet top / bottom edges
+            for (int i = 0; i < 32; i++)
             {
-                float a = 0.5f * (1f - i / 24f) * (1f - i / 24f);
-                Fill(new Rect(0, i * 12f, W, 12f), new Color(0.01f, 0.02f, 0.04f, a));
-                Fill(new Rect(0, H - (i + 1) * 9f, W, 9f), new Color(0.01f, 0.02f, 0.04f, a));
+                float a = 0.8f * Mathf.Pow(1f - i / 32f, 1.7f);
+                Fill(new Rect(i * 34f, 0, 34.5f, H), new Color(0.008f, 0.014f, 0.026f, a));
             }
-            Vignette(new Color(0f, 0f, 0f), 0.55f, 260f);
+            for (int i = 0; i < 16; i++)
+            {
+                float a = 0.55f * (1f - i / 16f) * (1f - i / 16f);
+                Fill(new Rect(0, i * 9f, W, 9f), new Color(0.008f, 0.014f, 0.026f, a));
+                Fill(new Rect(0, H - (i + 1) * 9f, W, 9f), new Color(0.008f, 0.014f, 0.026f, a));
+            }
 
-            var logo = new GUIStyle(huge) { fontSize = 132 };
-            Text(new Rect(4, 58, W, 160), GameTitle, logo, new Color(0f, 0f, 0f, 0.6f)); // drop shadow
-            Text(new Rect(0, 52, W, 160), GameTitle, logo, new Color(1f, 0.75f, 0.3f));
-            Text(new Rect(0, 200, W, 40), "GIANT ROBOT  vs  KAIJU   -   CITY DEFENSE", new GUIStyle(mid) { fontSize = 26 }, new Color(Cyan.r, Cyan.g, Cyan.b, 0.95f));
+            float lx = 150f, ly = H * 0.25f;
+            var gold = new Color(1f, 0.75f, 0.3f);
+            Text(new Rect(lx - 6, ly, 1000, 140), GameTitle, new GUIStyle(huge) { fontSize = 124, alignment = TextAnchor.MiddleLeft }, gold);
+            var o = GUI.color;
+            GUI.color = new Color(gold.r, gold.g, gold.b, 0.8f);
+            GUI.DrawTexture(new Rect(lx, ly + 142, 560, 3), rampH);
+            GUI.color = o;
 
-            // START: centre of the screen, dark plate + pulsing amber frame.
-            float pulse = 0.5f + 0.5f * Mathf.Sin(now * 4f);
-            var plate = new Rect(cx - 260, H * 0.5f + 20f, 520, 128);
-            Fill(new Rect(plate.x - 6, plate.y - 6, plate.width + 12, plate.height + 12), new Color(1f, 0.7f, 0.25f, 0.35f + 0.45f * pulse));
-            Fill(plate, new Color(0.02f, 0.03f, 0.05f, 0.88f));
-            var startStyle = new GUIStyle(button) { fontSize = 60 };
-            startStyle.normal.textColor = Color.Lerp(new Color(1f, 0.82f, 0.4f), Color.white, pulse * 0.6f);
-            startStyle.hover.textColor = Color.white;
-            if (GUI.Button(new Rect(plate.x + 10, plate.y + 10, plate.width - 20, plate.height - 20), "START", startStyle)) StartGame();
+            // START: the focal point
+            float pulse = 0.5f + 0.5f * Mathf.Sin(now * 3.2f);
+            var plate = new Rect(lx, ly + 206, 440, 96);
+            Glow(new Rect(plate.x - 70, plate.y - 46, plate.width + 140, plate.height + 92), new Color(1f, 0.6f, 0.2f, 0.14f + 0.1f * pulse));
+            bool hoverStart = plate.Contains(Event.current.mousePosition);
+            Fill(plate, hoverStart ? new Color(0.16f, 0.09f, 0.02f, 0.92f) : new Color(0.03f, 0.04f, 0.055f, 0.88f));
+            Fill(new Rect(plate.x, plate.y, 6, plate.height), new Color(1f, 0.72f, 0.28f, 0.95f)); // amber spine on the left
+            var frame = new Color(1f, 0.7f, 0.28f, 0.5f + 0.35f * pulse);
+            Fill(new Rect(plate.x, plate.y, plate.width, 2), frame);
+            Fill(new Rect(plate.x, plate.yMax - 2, plate.width, 2), frame);
+            Fill(new Rect(plate.xMax - 2, plate.y, 2, plate.height), frame);
+            Brackets(plate, new Color(1f, 0.82f, 0.42f, 0.95f), 22f, 4f);
+            var startStyle = new GUIStyle(GUI.skin.label) { fontSize = 54, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            Text(plate, "START", startStyle, hoverStart ? Color.white : Color.Lerp(new Color(1f, 0.8f, 0.38f), Color.white, pulse * 0.45f));
+            if (CrispButton(plate, "", GUIStyle.none)) StartGame();
 
-            float by = plate.yMax + 26f;
-            if (GUI.Button(new Rect(cx - 250, by, 240, 54), titleControls ? "HIDE CONTROLS" : "CONTROLS", button)) titleControls = !titleControls;
-            if (GUI.Button(new Rect(cx + 10, by, 240, 54), "QUIT", button)) QuitGame();
-            Text(new Rect(0, by + 70, W, 26), "Stop the kaiju before the city falls  -  less city damage, higher rank (S / A / B / C)",
-                 new GUIStyle(small) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.85f));
-            if (titleControls) DrawControls(new Rect(W - 560, 280, 520, 380));
-            Text(new Rect(0, H - 46, W, 24), "ENTER / SPACE  to start", new GUIStyle(small) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.6f + 0.3f * pulse));
+            // CONTROLS / QUIT: same width, quieter
+            float by = plate.yMax + 22f;
+            if (TitleButton(new Rect(lx, by, plate.width, 54), titleControls ? "CONTROLS  -  CLOSE" : "CONTROLS")) titleControls = !titleControls;
+            if (TitleButton(new Rect(lx, by + 66, plate.width, 54), "QUIT")) QuitGame();
+            if (titleControls)
+                DrawControls(new Rect(W - ControlsSize.x - 70f, Mathf.Max(60f, (H - ControlsSize.y) * 0.5f + 40f), ControlsSize.x, ControlsSize.y));
+        }
+
+        private static Texture2D titleGlow;
+
+        /// <summary>Soft radial pool (white centre fading to transparent), tinted by the caller.</summary>
+        private static Texture2D MakeRadial(int n)
+        {
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                    float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a * a * (3f - 2f * a)));
+                }
+            t.Apply();
+            return t;
+        }
+
+        private void Glow(Rect r, Color c)
+        {
+            var o = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(r, titleGlow);
+            GUI.color = o;
+        }
+
+        /// <summary>Four L-shaped corner brackets on a rect.</summary>
+        private void Brackets(Rect r, Color c, float len, float th)
+        {
+            Fill(new Rect(r.x - th, r.y - th, len, th), c); Fill(new Rect(r.x - th, r.y - th, th, len), c);
+            Fill(new Rect(r.xMax + th - len, r.y - th, len, th), c); Fill(new Rect(r.xMax, r.y - th, th, len), c);
+            Fill(new Rect(r.x - th, r.yMax, len, th), c); Fill(new Rect(r.x - th, r.yMax + th - len, th, len), c);
+            Fill(new Rect(r.xMax + th - len, r.yMax, len, th), c); Fill(new Rect(r.xMax, r.yMax + th - len, th, len), c);
+        }
+
+        /// <summary>Title-screen secondary button: dark glass, hairline frame, brighter on hover (crisp label).</summary>
+        private bool TitleButton(Rect r, string text)
+        {
+            bool hover = r.Contains(Event.current.mousePosition);
+            Fill(r, hover ? new Color(0.08f, 0.2f, 0.26f, 0.88f) : new Color(0.02f, 0.045f, 0.07f, 0.78f));
+            var edge = hover ? new Color(Cyan.r, Cyan.g, Cyan.b, 0.9f) : new Color(Cyan.r, Cyan.g, Cyan.b, 0.4f);
+            Fill(new Rect(r.x, r.y, r.width, 1), edge);
+            Fill(new Rect(r.x, r.yMax - 1, r.width, 1), edge);
+            Fill(new Rect(r.x, r.y, 1, r.height), edge);
+            Fill(new Rect(r.xMax - 1, r.y, 1, r.height), edge);
+            Text(r, text, new GUIStyle(label) { fontSize = 22, alignment = TextAnchor.MiddleCenter }, hover ? Color.white : new Color(0.86f, 0.93f, 0.97f, 0.92f));
+            return CrispButton(r, "", GUIStyle.none);
         }
 
         private void DrawCountdown()
@@ -1237,18 +1394,21 @@ namespace CowMeat.Combat
             Text(new Rect(0, H * 0.5f + 90, W, 40), "GET READY", new GUIStyle(mid) { fontSize = 28 }, Cyan);
         }
 
+        /// <summary>Revision21 pause: the menu column and the shared controls card side by side, centred as one block.</summary>
         private void DrawPause()
         {
-            Fill(new Rect(0, 0, W, H), new Color(0.01f, 0.03f, 0.05f, 0.65f));
+            Fill(new Rect(0, 0, W, H), new Color(0.01f, 0.03f, 0.05f, 0.7f));
             Text(new Rect(0, 100, W, 36), GameTitle, new GUIStyle(mid) { fontSize = 30 }, new Color(1f, 0.75f, 0.3f, 0.9f));
             Text(new Rect(0, 140, W, 90), "PAUSED", big, Color.white);
-            float cx = W * 0.5f;
-            var menu = new Rect(cx - 400, 300, 340, 300);
+            const float MenuW = 340f, Gap = 30f;
+            float x0 = (W - (MenuW + Gap + ControlsSize.x)) * 0.5f, y0 = 290f;
+            var menu = new Rect(x0, y0, MenuW, ControlsSize.y);
             Panel(menu, Cyan);
-            if (GUI.Button(new Rect(menu.x + 30, menu.y + 36, menu.width - 60, 60), "RESUME", button)) Resume();
-            if (GUI.Button(new Rect(menu.x + 30, menu.y + 116, menu.width - 60, 60), "RESTART", button)) Restart();
-            if (GUI.Button(new Rect(menu.x + 30, menu.y + 196, menu.width - 60, 60), "QUIT TO TITLE", button)) BackToTitle();
-            DrawControls(new Rect(cx - 20, 300, 520, 380));
+            if (CrispButton(new Rect(menu.x + 30, menu.y + 40, menu.width - 60, 64), "RESUME", button)) Resume();
+            if (CrispButton(new Rect(menu.x + 30, menu.y + 124, menu.width - 60, 64), "RESTART", button)) Restart();
+            if (CrispButton(new Rect(menu.x + 30, menu.y + 208, menu.width - 60, 64), "QUIT TO TITLE", button)) BackToTitle();
+            DrawHintToggle(new Rect(menu.x + 30, menu.yMax - 100, menu.width - 60, 60)); // Revision14
+            DrawControls(new Rect(menu.xMax + Gap, y0, ControlsSize.x, ControlsSize.y));
         }
 
         private void DrawResult()
@@ -1285,8 +1445,8 @@ namespace CowMeat.Combat
 
             if (a > 0.5f)
             {
-                if (GUI.Button(new Rect(r.x + 90, r.yMax - 100, 270, 64), "RESTART", button)) Restart();
-                if (GUI.Button(new Rect(r.xMax - 360, r.yMax - 100, 270, 64), "TITLE", button)) BackToTitle();
+                if (CrispButton(new Rect(r.x + 90, r.yMax - 100, 270, 64), "RESTART", button)) Restart();
+                if (CrispButton(new Rect(r.xMax - 360, r.yMax - 100, 270, 64), "TITLE", button)) BackToTitle();
             }
         }
     }

@@ -87,10 +87,10 @@ namespace CowMeat.Combat
                     Chain((int)KaijuWeakPoints.Part.ArmR, "Bip01 R UpperArm", "Bip01 R Forearm", "Bip01 R Hand", "Bip01 R Finger0", "Bip01 R Finger01");
                     Chain((int)KaijuWeakPoints.Part.LegL, "Bip01 L Thigh", "Bip01 L Calf", "Bip01 L HorseLink", "Bip01 L Foot", "Bip01 L Toe0");
                     Chain((int)KaijuWeakPoints.Part.LegR, "Bip01 R Thigh", "Bip01 R Calf", "Bip01 R HorseLink", "Bip01 R Foot", "Bip01 R Toe0");
-                    kaijuSil = HudSilhouette.Capture(kaiju.gameObject, t.forward, 256, 6, segs, FindDeep(t, "Bip01 Spine1"));
+                    kaijuSil = HudSilhouette.Capture(kaiju.gameObject, t.forward, 512, 6, segs, FindDeep(t, "Bip01 Spine1"));
                 }
                 if (player)
-                    robotSil = HudSilhouette.Capture(player.gameObject, player.transform.forward, 256, 1, new List<HudSilhouette.Segment>(), FindDeep(player.transform, "UpperTorso"));
+                    robotSil = HudSilhouette.Capture(player.gameObject, player.transform.forward, 512, 1, new List<HudSilhouette.Segment>(), FindDeep(player.transform, "UpperTorso"));
             }
             catch (System.Exception e) { Debug.LogWarning("HUD silhouettes: " + e.Message); }
         }
@@ -143,11 +143,11 @@ namespace CowMeat.Combat
         private void DrawKaijuParts(float now)
         {
             if (kaijuSil == null || !kWeak || !kaiju) return;
-            const float M = 28f;
-            var panel = new Rect(M, H * 0.25f, 252, 404);
-            Panel(panel, KYellow);
-            Text(new Rect(panel.x + 12, panel.y + 6, 230, 18), "KAIJU  //  PART STATUS", tiny, new Color(KYellow.r, KYellow.g, KYellow.b, 0.95f));
-            var r = Fit(new Rect(panel.x + 14, panel.y + 30, panel.width - 28, 236), kaijuSil.Aspect);
+            // Revision17: 378x600 -> 300x460; Revision20: at (24, 318), top aligned with the missile rack
+            var panel = KaijuPartsRect;
+            HudFrame(panel, KYellow, 0.38f, 10f);
+            Text(new Rect(panel.x + 10, panel.y + 5, 280, 18), "KAIJU  //  PART STATUS", new GUIStyle(tiny) { fontSize = 15, fontStyle = FontStyle.Bold }, new Color(KYellow.r, KYellow.g, KYellow.b, 0.95f));
+            var r = Fit(new Rect(panel.x + 10, panel.y + 26, panel.width - 20, 290), kaijuSil.Aspect);
             float tNow = Time.time;
             bool repaint = Event.current.type == EventType.Repaint;
             for (int i = 0; i < 6; i++)
@@ -185,13 +185,14 @@ namespace CowMeat.Combat
                 if (!IsLimb(p) || !kWeak.IsDisabled(p)) continue;
                 var g = kaijuSil.ToGui(r, kaijuSil.anchors[i]);
                 bool fresh = now - partDisabledAt[i] < 2f;
-                var st = new GUIStyle(tiny) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = fresh ? 15 : 11 };
-                Fill(new Rect(g.x - 38, g.y - 9, 76, 18), new Color(0.25f, 0f, 0f, 0.75f));
-                Text(new Rect(g.x - 38, g.y - 9, 76, 18), "DISABLED", st, new Color(1f, 0.45f, 0.4f));
+                var st = new GUIStyle(tiny) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = fresh ? 16 : 12 };
+                Fill(new Rect(g.x - 42, g.y - 10, 84, 20), new Color(0.25f, 0f, 0f, 0.75f));
+                Text(new Rect(g.x - 42, g.y - 10, 84, 20), "DISABLED", st, new Color(1f, 0.45f, 0.4f));
             }
             // rows: the same numbers the weak-point system uses
-            float y = r.yMax + 10f;
-            if (y < panel.y + 270f) y = panel.y + 270f;
+            float y = panel.y + 26f + 290f + 6f;
+            var nameSt = new GUIStyle(tiny) { fontSize = 14 };
+            var stateSt = new GUIStyle(tiny) { fontSize = 14, alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold };
             foreach (var p in RowOrder)
             {
                 bool limb = IsLimb(p);
@@ -201,20 +202,20 @@ namespace CowMeat.Combat
                 string state = limb ? (dis ? "DISABLED" : $"{Mathf.CeilToInt(v * 100f)}%")
                                     : cd > 0.85f ? "STAGGER" : cd > 0f ? "RECOVER" : $"STUN {Mathf.FloorToInt(v * 100f)}%";
                 Color col = limb ? (dis ? KRed : Ramp(1f - v)) : cd > 0f ? new Color(0.75f, 0.65f, 1f) : Ramp(v);
-                Text(new Rect(panel.x + 12, y, 90, 16), KaijuWeakPointMarkers.Name(p), tiny, new Color(1f, 1f, 1f, 0.85f));
-                var bar = new Rect(panel.x + 98, y + 5, 70, 6);
+                Text(new Rect(panel.x + 10, y, 96, 20), KaijuWeakPointMarkers.Name(p), nameSt, new Color(1f, 1f, 1f, 0.88f));
+                var bar = new Rect(panel.x + 106, y + 7, 78, 7);
                 Fill(bar, new Color(0f, 0f, 0f, 0.45f));
                 Fill(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(v), bar.height), new Color(col.r, col.g, col.b, 0.9f));
-                Text(new Rect(panel.x + 174, y, 70, 16), state, new GUIStyle(tiny) { fontSize = 11, alignment = TextAnchor.MiddleRight }, col);
-                y += 20f;
+                Text(new Rect(panel.x + 190, y, 100, 20), state, stateSt, col);
+                y += 21f;
             }
         }
 
         /// <summary>Titan silhouette: mint, red rising from the bottom with the displayed HP, % on the torso.</summary>
         private Rect DrawTitanPanel(float now, float hitAge)
         {
-            const float M = 28f;
-            var panel = new Rect(W - M - 210, H - 26 - 286, 210, 286);
+            // Revision17: 315x429 -> 240x330; Revision20: at (1655, 725), bottom aligned with the Q arm (y 1055)
+            var panel = TitanHpRect;
             if (!player) return panel;
             bool hit = hitAge < 0.35f;
             float ratio = player.IsDead ? 0f : player.Ratio;
@@ -222,10 +223,11 @@ namespace CowMeat.Combat
             float d = DisplayHp01(shownRatio);
             int pct = DisplayHpPercent(ratio);
             bool low = pct <= 30, critical = pct <= 1;
-            Panel(panel, hit ? Color.Lerp(Mint, Red, 1f - hitAge / 0.35f) : Mint);
-            Text(new Rect(panel.x + 12, panel.y + 6, 190, 18), "TITAN  //  MECH STRIKER", tiny, new Color(Mint.r, Mint.g, Mint.b, 0.95f));
+            HudFrame(panel, hit ? Color.Lerp(Mint, Red, 1f - hitAge / 0.35f) : Mint, 0.38f, 10f);
+            Text(new Rect(panel.x + 9, panel.y + 4, 140, 18), "TITAN  //  HP", new GUIStyle(tiny) { fontSize = 14, fontStyle = FontStyle.Bold }, new Color(Mint.r, Mint.g, Mint.b, 0.95f));
+            titanHeaderRect = new Rect(panel.x + 90, panel.y + 5, panel.width - 99, 16); // R14 cannon status (right-aligned)
             if (robotSil == null) return panel;
-            var r = Fit(new Rect(panel.x + 12, panel.y + 30, panel.width - 24, panel.height - 42), robotSil.Aspect);
+            var r = Fit(new Rect(panel.x + 8, panel.y + 24, panel.width - 16, panel.height - 32), robotSil.Aspect); // aspect kept
             float redTop = 1f - d; // fraction of the height (from the bottom) that is red
             robotSil.Draw(r, robotSil.full, new Color(Mint.r, Mint.g, Mint.b, 0.42f), redTop, 1f);
             robotSil.Draw(r, robotSil.full, new Color(0.95f, 0.12f, 0.1f, 0.62f), 0f, redTop);
@@ -247,27 +249,20 @@ namespace CowMeat.Combat
                 {
                     float h1 = Hash(seed * 31 + i * 7), h2 = Hash(seed * 17 + i * 13);
                     var sp = new Vector2(r.x + r.width * h1, r.y + r.height * (0.15f + 0.8f * h2));
-                    Fill(new Rect(sp.x, sp.y, 2.5f, 7f), new Color(1f, 0.75f, 0.3f, 0.9f));
-                    Fill(new Rect(sp.x - 2f, sp.y + 2f, 6.5f, 2.5f), new Color(1f, 0.95f, 0.7f, 0.9f));
+                    Fill(new Rect(sp.x, sp.y, 2.5f, 8f), new Color(1f, 0.75f, 0.3f, 0.9f));
+                    Fill(new Rect(sp.x - 2.5f, sp.y + 2.5f, 7.5f, 2.5f), new Color(1f, 0.95f, 0.7f, 0.9f));
                 }
                 if (critical && Mathf.Repeat(now * 2f, 1f) < 0.7f)
-                    Text(new Rect(panel.x, panel.y + 4, panel.width - 12, 20), "CRITICAL", new GUIStyle(small) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold }, Red);
+                    Text(new Rect(panel.x, panel.yMax - 26, panel.width, 20), "CRITICAL", new GUIStyle(small) { fontSize = 16, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold }, Red);
             }
             // HP % on the torso: white with a dark outline (readable on mint and red)
             if (pctStyle == null) pctStyle = new GUIStyle(label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-            pctStyle.fontSize = low ? 34 : 28;
+            pctStyle.fontSize = low ? 40 : 37;
             var c = robotSil.ToGui(r, robotSil.TorsoUV);
-            var tr = new Rect(c.x - 60, c.y - 20, 120, 40);
+            var tr = new Rect(c.x - 70, c.y - 24, 140, 48);
             string s = pct + "%";
             Color fg = low ? Color.Lerp(Color.white, new Color(1f, 0.8f, 0.75f), 0.5f + 0.5f * Mathf.Sin(now * 8f)) : Color.white;
-            var keep = pctStyle.normal.textColor;
-            pctStyle.normal.textColor = new Color(0f, 0f, 0f, 0.85f);
-            for (int dx = -2; dx <= 2; dx += 2)
-                for (int dy = -2; dy <= 2; dy += 2)
-                    if (dx != 0 || dy != 0) GUI.Label(new Rect(tr.x + dx, tr.y + dy, tr.width, tr.height), s, pctStyle);
-            pctStyle.normal.textColor = fg;
-            GUI.Label(tr, s, pctStyle);
-            pctStyle.normal.textColor = keep;
+            OutlinedText(tr, s, pctStyle, fg, new Color(0f, 0f, 0f, 0.85f), 2f); // Revision21: drawn at screen resolution
             return panel;
         }
 
@@ -283,95 +278,107 @@ namespace CowMeat.Combat
         private float RiseTime(int slot, int max) => Mathf.Clamp(0.035f * (max - 1 - slot), 0.05f, 0.35f);
 
         /// <summary>
-        /// Vertical 12-missile rack above the titan panel. Loaded missiles sit from the top down; firing uses the lowest:
-        /// it flashes, shoots out to the left with a short streak and is gone. A reloaded missile slides in from the right
-        /// at the bottom, into the rack, and rises to its place. Full: the mirrored-L frame and FULLY LOADED.
+        /// Revision20 missile rack (240x390 at 1655, 318): no box any more - the 12 missiles (210x23, nose to the left,
+        /// 26 px pitch) hang on a heavy ']' bracket on the right (3 px rail, short top arm, long bottom arm, a clamp tick
+        /// per row), each with a soft shadow so it reads over a bright sky. "MISSILE RACK" is a small caption above; the
+        /// count (12 / 12) and FULLY LOADED / RELOADING (+ reload progress) sit in one compact row under the bracket.
+        /// Loaded missiles sit from the top down; firing uses the lowest: it flashes, shoots out to the left with a short
+        /// streak and is gone. A reloaded missile slides in from the right at the bottom row and rises to its place.
         /// </summary>
-        private void DrawMissileRack(float now, CowMeat.Player.PlayerRobotController robot, Rect panel)
+        private void DrawMissileRack(float now, CowMeat.Player.PlayerRobotController robot, Rect titanPanel)
         {
             int max = Mathf.Max(1, robot.missileMaxAmmo);
             int ammo = Mathf.Clamp(robot.MissileAmmo, 0, max);
-            if (!missileIcon) missileIcon = MakeMissileIcon();
+            int iconW = DevPx(RackIconW), iconH = DevPx(RackIconH);
+            if (!missileIcon || missileIcon.width != iconW || missileIcon.height != iconH)
+            {
+                if (missileIcon) Destroy(missileIcon);
+                missileIcon = MakeMissileIcon(iconW, iconH); // R21b: made at its on-screen size, drawn 1:1
+            }
             if (Event.current.type == EventType.Repaint) AdvanceRack(now, ammo, max);
 
-            const float rowH = 13f;
-            float bottom = panel.y - 34f;               // FULLY LOADED sits in the gap down to the panel
-            var rack = new Rect(panel.x + 92f, bottom - rowH * max, 76f, rowH * max);
-            Fill(new Rect(rack.x - 4, rack.y - 4, rack.width + 6, rack.height + 6), new Color(0.02f, 0.06f, 0.07f, 0.5f));
-            for (int i = 0; i < max; i++)
-                Fill(new Rect(rack.x, rack.y + i * rowH + rowH - 1, rack.width - 6, 1), new Color(Mint.r, Mint.g, Mint.b, 0.12f));
-
+            var area = MissileRackRect;
+            float rowH = Mathf.Min(RackRowH, (area.height - 78f) / max);
+            var rack = new Rect(area.xMax - 12f - RackIconW, area.y + 28f, RackIconW, rowH * max);
+            float k = Mathf.Min(RackIconW / 56f, 2.7f); // animation distances were authored for the 56 px icon
             bool full = rackLoaded >= max && reloadAnimStart < 0f;
             float fullK = full ? Mathf.Exp(-(now - rackFullSince) * 4f) : 0f; // 1 -> 0 after filling up
-            var iconCol = Color.Lerp(new Color(Mint.r, Mint.g, Mint.b, 0.92f), Color.white, fullK * 0.8f);
-            for (int i = 0; i < rackLoaded; i++) Icon(rack.x + 6f, rack.y + i * rowH + 2f, iconCol);
+
+            // the bracket: rail on the right, short top arm, long bottom arm under the missiles
+            var fc = full ? Color.Lerp(new Color(Mint.r, Mint.g, Mint.b, 0.92f), Color.white, fullK)
+                          : ammo == 0 ? new Color(Red.r, Red.g, Red.b, 0.75f) : new Color(Mint.r, Mint.g, Mint.b, 0.72f);
+            var br = new Rect(area.x + 4f, rack.y - 9f, area.xMax - area.x - 4f, rack.height + 17f);
+            Bracket(br, true, fc, 54f, br.width, 4f);
+            for (int i = 0; i < max; i++) // a clamp per row where the missile hangs on the rail
+                Fill(new Rect(br.xMax - 10f, rack.y + i * rowH + rowH * 0.5f - 1f, 7f, 2f), new Color(fc.r, fc.g, fc.b, 0.55f));
+            Text(new Rect(area.x + 6f, area.y, 170f, 18f), "MISSILE  RACK", new GUIStyle(tiny) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft }, new Color(Mint.r, Mint.g, Mint.b, 0.95f));
+
+            float ix = rack.x, iy = (rowH - RackIconH) * 0.5f;
+            var iconCol = Color.Lerp(new Color(Mint.r, Mint.g, Mint.b, 0.95f), Color.white, fullK * 0.8f);
+            var shadow = new Color(0f, 0.02f, 0.04f, 0.45f);
+            float onePx = 1f / Mathf.Max(0.01f, GUI.matrix.m00); // R21b: a 1 screen-px shadow (1.5 canvas px rounded to 1 or 2 and read as a ghost)
+            for (int i = 0; i < rackLoaded; i++) { Icon(ix + onePx, rack.y + i * rowH + iy + onePx, shadow); Icon(ix, rack.y + i * rowH + iy, iconCol); }
+            for (int i = rackLoaded; i < max; i++) Icon(ix, rack.y + i * rowH + iy, new Color(Mint.r, Mint.g, Mint.b, 0.09f)); // empty slots: faint outline
 
             // fired: flash, then out to the left with a streak
-            for (int k = 0; k < flyStart.Count; k++)
+            for (int f = 0; f < flyStart.Count; f++)
             {
-                float age = now - flyStart[k];
-                float y = rack.y + flySlot[k] * rowH + 2f;
-                if (age < 0.035f) { Icon(rack.x + 6f, y, Color.white); continue; }
+                float age = now - flyStart[f];
+                float y = rack.y + flySlot[f] * rowH + iy;
+                if (age < 0.035f) { Icon(ix, y, Color.white); continue; }
                 float u = (age - 0.035f) / (FlyTime - 0.035f);
-                float x = rack.x + 6f - 240f * u * u - 40f * u;
+                float x = ix - 240f * k * u * u - 40f * k * u;
                 float a = 1f - u;
-                Fill(new Rect(x + 50f, y + 3.5f, rack.x + 6f - x, 2f), new Color(1f, 1f, 1f, 0.55f * a));     // streak back to the slot
-                for (int g = 3; g >= 1; g--) Icon(x + g * 16f, y, new Color(Mint.r, Mint.g, Mint.b, 0.18f * a * (4 - g)));
+                Fill(new Rect(x + RackIconW * 0.9f, y + RackIconH * 0.42f, ix - x, 2f), new Color(1f, 1f, 1f, 0.55f * a));   // streak back to the slot
+                for (int g = 3; g >= 1; g--) Icon(x + g * 16f * k, y, new Color(Mint.r, Mint.g, Mint.b, 0.18f * a * (4 - g)));
                 Icon(x, y, new Color(1f, 1f, 0.9f, a));
             }
             // reloading: in from the right at the bottom row, into the rack, up to its slot
             if (reloadAnimStart >= 0f)
             {
                 float age = now - reloadAnimStart;
-                float yBottom = rack.y + (max - 1) * rowH + 2f, ySlot = rack.y + reloadSlot * rowH + 2f;
+                float yBottom = rack.y + (max - 1) * rowH + iy, ySlot = rack.y + reloadSlot * rowH + iy;
                 float x, y;
                 if (age < EnterTime)
                 {
                     float u = age / EnterTime;
                     u = 1f - (1f - u) * (1f - u);
-                    x = Mathf.Lerp(rack.x + 150f, rack.x + 6f, u);
+                    x = Mathf.Lerp(rack.x + 150f * k, ix, u);
                     y = yBottom;
                 }
                 else
                 {
                     float u = Mathf.Clamp01((age - EnterTime) / RiseTime(reloadSlot, max));
                     u = u * u * (3f - 2f * u);
-                    x = rack.x + 6f;
+                    x = ix;
                     y = Mathf.Lerp(yBottom, ySlot, u);
                 }
                 Icon(x, y, new Color(0.75f, 1f, 0.92f, 1f));
             }
 
-            // ammo count + reload progress
-            if (rackNumStyle == null) rackNumStyle = new GUIStyle(label) { fontSize = 30, alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold };
-            Color numCol = ammo == 0 ? Red : Mint;
-            Text(new Rect(panel.x + 6, bottom - 44, 78, 34), ammo.ToString("00"), rackNumStyle, numCol);
-            Text(new Rect(panel.x + 6, bottom - 12, 78, 14), "MISSILES", new GUIStyle(tiny) { fontSize = 10, alignment = TextAnchor.MiddleRight }, new Color(Mint.r, Mint.g, Mint.b, 0.8f));
-            if (ammo < max)
+            // readout row under the bracket: count on the left, state (+ reload progress) on the right
+            float ry = br.yMax + 6f;
+            if (rackNumStyle == null) rackNumStyle = new GUIStyle(label) { alignment = TextAnchor.MiddleLeft, fontStyle = FontStyle.Bold };
+            rackNumStyle.fontSize = 24;
+            rackNumStyle.alignment = TextAnchor.MiddleLeft;
+            Text(new Rect(area.x + 6f, ry, 40f, 28f), ammo.ToString("00"), rackNumStyle, ammo == 0 ? Red : Color.white);
+            Text(new Rect(area.x + 42f, ry + 6f, 50f, 20f), $"/ {max}", new GUIStyle(tiny) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft }, new Color(Mint.r, Mint.g, Mint.b, 0.85f));
+            var fs = new GUIStyle(tiny) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold, fontSize = 13 };
+            var sr = new Rect(area.xMax - 150f, ry + 4f, 146f, 18f);
+            if (full) Text(sr, "FULLY LOADED", fs, fc);
+            else
             {
-                var pr = new Rect(panel.x + 30, bottom - 52, 54, 3);
+                Text(sr, ammo == 0 ? "EMPTY  -  RELOADING" : "RELOADING", fs, ammo == 0 ? Red : new Color(Mint.r, Mint.g, Mint.b, 0.6f + 0.25f * Mathf.Sin(now * 5f)));
+                var pr = new Rect(area.xMax - 96f, sr.yMax + 4f, 92f, 3f);
                 Fill(pr, new Color(0f, 0f, 0f, 0.5f));
                 Fill(new Rect(pr.x, pr.y, pr.width * robot.MissileReload01, pr.height), new Color(Mint.r, Mint.g, Mint.b, 0.85f));
             }
-
-            // full: mirrored-L frame (vertical on the right, horizontal along the bottom, corner bottom-right) + text
-            var fy = new Rect(0, bottom + 8, 0, 18);
-            if (full)
-            {
-                var fc = Color.Lerp(new Color(Mint.r, Mint.g, Mint.b, 0.9f), Color.white, fullK);
-                float xr = rack.xMax + 4f, yb = bottom + 4f;
-                Fill(new Rect(xr, rack.y - 6f, 2.5f, yb - rack.y + 8.5f), fc);            // |
-                Fill(new Rect(rack.x - 12f, yb, xr - rack.x + 14.5f, 2.5f), fc);          // _  -> corner at bottom-right
-                Text(new Rect(rack.x - 60f, fy.y, rack.width + 70f, 18), "FULLY LOADED",
-                     new GUIStyle(tiny) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = 13 }, fc);
-            }
-            else
-            {
-                string t = ammo == 0 ? "EMPTY  -  RELOADING" : "RELOADING";
-                Text(new Rect(rack.x - 60f, fy.y, rack.width + 70f, 18), t, new GUIStyle(tiny) { alignment = TextAnchor.MiddleCenter, fontSize = 11 },
-                     ammo == 0 ? Red : new Color(Mint.r, Mint.g, Mint.b, 0.55f));
-            }
         }
+
+        private const float RackIconW = 210f, RackIconH = 23f, RackRowH = 26f;
+        /// <summary>Where R14 draws the cannon status (right side of the titan panel's header); zero before the first draw.</summary>
+        private Rect titanHeaderRect;
+
 
         /// <summary>Rack bookkeeping: shots spawn fly-outs from the bottom-most loaded slot, reloads animate one at a time.</summary>
         private void AdvanceRack(float now, int ammo, int max)
@@ -406,36 +413,54 @@ namespace CowMeat.Combat
         {
             var o = GUI.color;
             GUI.color = c;
-            GUI.DrawTexture(new Rect(x, y, 56f, 9f), missileIcon);
+            GUI.DrawTexture(PixelRect(x, y, missileIcon.width, missileIcon.height), missileIcon); // R21b: 1:1 pixels
             GUI.color = o;
         }
 
-        /// <summary>Small missile pointing left (nose, body, tail fins), white, made once.</summary>
-        private static Texture2D MakeMissileIcon()
+        /// <summary>
+        /// Missile pointing left, white (designed on a 240x30 grid). Revision21b: rasterised directly at the size it is
+        /// drawn (Wd x Ht screen pixels) with a 1 px anti-aliased edge - it used to be a 240x30 texture shrunk by the GPU,
+        /// which softened the outline and the fins. Long ogive warhead, seeker ring, thick body with two band seams, swept
+        /// tail fins reaching the full height, nozzle.
+        /// </summary>
+        private static Texture2D MakeMissileIcon(int Wd, int Ht)
         {
-            const int Wd = 64, Ht = 16;
+            const float R = 9f, Cy = 15f;
+            float sx = 240f / Wd, sy = 30f / Ht;                  // source units per screen pixel
             var px = new Color32[Wd * Ht];
+            float Cov(float d) => Mathf.Clamp01(d / sy + 0.5f);   // signed distance (source units) -> 1 px AA coverage
             for (int y = 0; y < Ht; y++)
                 for (int x = 0; x < Wd; x++)
                 {
-                    float cy = Mathf.Abs(y - 7.5f);
-                    bool body = x >= 12 && x <= 52 && cy <= 3f;
-                    bool nose = x < 12 && cy <= 3f * (x / 12f);
-                    bool fin = x >= 46 && x <= 62 && cy <= 3f + (x - 46) * 0.3f && cy >= 2f;
-                    bool band = x >= 18 && x <= 20 && cy <= 3f;
-                    byte a = body || nose || fin ? (byte)255 : (byte)0;
-                    if (band) a = 120;
-                    px[y * Wd + x] = new Color32(255, 255, 255, a);
+                    float fx = (x + 0.5f) * sx, cy = Mathf.Abs((y + 0.5f) * sy - Cy);
+                    float a = 0f;
+                    // warhead (ogive 0..44), body (44..196), nozzle (196..212)
+                    if (fx < 44f) { float rr = R * Mathf.Pow(Mathf.Clamp01(fx / 44f), 0.55f); a = Cov(rr - cy); }
+                    else if (fx < 196f) a = Cov(R - cy);
+                    else if (fx < 212f) a = Cov(R * 0.72f - cy) * 0.85f;
+                    // swept tail fins (158..226): from the body out to the full height, swept back
+                    if (fx >= 158f && fx <= 226f)
+                    {
+                        float span = R + (fx - 158f) * 0.11f;
+                        if (cy >= R - 1.5f) a = Mathf.Max(a, Cov(span - cy) * (fx > 216f ? Mathf.Clamp01((226f - fx) / 10f) : 1f));
+                    }
+                    // small canards behind the warhead
+                    if (fx >= 56f && fx <= 74f && cy >= R - 1f) a = Mathf.Max(a, Cov(R + 2.5f - (fx - 56f) * 0.12f - cy));
+                    // details: seeker ring, two band seams (dark), each at least one screen pixel wide
+                    float ring = Mathf.Max(3f, sx);
+                    if (fx >= 44f && fx <= 44f + ring && cy <= R) a *= 0.4f;
+                    if ((fx >= 96f && fx <= 96f + Mathf.Max(2f, sx) || fx >= 150f && fx <= 150f + Mathf.Max(2f, sx)) && cy <= R) a *= 0.55f;
+                    px[y * Wd + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a) * 255f));
                 }
-            var t = new Texture2D(Wd, Ht, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+            var t = new Texture2D(Wd, Ht, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave, name = "HudMissile" };
             t.SetPixels32(px);
             t.Apply(false, true);
             return t;
         }
-
         // ---------------- hit direction ----------------
 
-        /// <summary>Red warnings on an ellipse around the centre pointing where the hits came from (most recent strongest).</summary>
+        /// <summary>Red warnings on an ellipse around the centre pointing where the hits came from (most recent strongest).
+        /// Revision16: the ellipse is narrower (0.36W -> 0.265W) so the side arcs stay between the enlarged side panels.</summary>
         private void DrawHitDirections(float now)
         {
             var cam = Camera.main;
@@ -456,7 +481,7 @@ namespace CowMeat.Combat
                 float a = (1f - age / dur) * (shown == 0 ? 1f : 0.5f);
                 shown++;
                 float ang = Mathf.Atan2(Vector3.Dot(h.dir, rt), Vector3.Dot(h.dir, f)) * Mathf.Rad2Deg; // 0 = ahead (top)
-                var p = center + new Vector2(Mathf.Sin(ang * Mathf.Deg2Rad) * W * 0.36f, -Mathf.Cos(ang * Mathf.Deg2Rad) * H * 0.38f);
+                var p = center + new Vector2(Mathf.Sin(ang * Mathf.Deg2Rad) * W * 0.265f, -Mathf.Cos(ang * Mathf.Deg2Rad) * H * 0.36f);
                 // the pivot is given in screen pixels (the HUD matrix is scaled to the 1080p canvas)
                 GUIUtility.RotateAroundPivot(ang, p * mtx.m00);
                 // in this frame "up" points away from the centre: a curved bar + a triangle tip

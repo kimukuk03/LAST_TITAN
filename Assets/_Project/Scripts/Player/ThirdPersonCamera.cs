@@ -73,6 +73,24 @@ namespace CowMeat.Player
         [Tooltip("Upper limit of any camera shake amplitude (m).")]
         public float maxShake = 2.5f;
 
+        // ---- Revision14: brief attention on a point (kaiju phase-2 roar). The player's yaw / pitch are never changed:
+        // only the final view is bent toward the point and the FOV narrows a little, then both ease back.
+        private Transform attentionTarget;
+        private float attentionStart = -99f, attentionDuration, attentionFov, baseFov = -1f;
+        [Tooltip("Attention: how far the view turns toward the subject (0..1) and the FOV narrowing (deg).")]
+        public float attentionWeight = 0.6f, attentionFovKick = 7f;
+
+        /// <summary>Turns the view toward <paramref name="subject"/> for a moment (eases in / out), FOV punched in.</summary>
+        public static void Attention(Transform subject, float duration)
+        {
+            if (!Instance || !subject) return;
+            var c = Instance;
+            c.attentionTarget = subject;
+            c.attentionStart = Time.unscaledTime;
+            c.attentionDuration = Mathf.Max(0.3f, duration);
+            if (c.baseFov < 0f) c.baseFov = c.Cam.fieldOfView;
+        }
+
         public void AddShake(float amplitude, float duration)
         {
             float remaining = shakeDuration > 0f ? shakeAmplitude * (shakeTimer / shakeDuration) : 0f;
@@ -196,6 +214,22 @@ namespace CowMeat.Player
                 pos += rot * new Vector3(Mathf.PerlinNoise(tt, 0.3f) - 0.5f, Mathf.PerlinNoise(0.7f, tt) - 0.5f, 0f) * (2f * k);
             }
 
+            float at = Time.unscaledTime - attentionStart;
+            if (attentionTarget && at < attentionDuration)
+            {
+                // ease in over the first 25 %, hold, ease out over the last 35 %
+                float u = at / attentionDuration;
+                float w = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.25f)) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((1f - u) / 0.35f));
+                var look = Quaternion.LookRotation(attentionTarget.position + Vector3.up * 38f - pos);
+                rot = Quaternion.Slerp(rot, look, w * attentionWeight);
+                if (baseFov > 0f) Cam.fieldOfView = baseFov - attentionFovKick * w;
+            }
+            else if (baseFov > 0f)
+            {
+                Cam.fieldOfView = baseFov;
+                baseFov = -1f;
+                attentionTarget = null;
+            }
             transform.SetPositionAndRotation(pos, rot);
         }
 

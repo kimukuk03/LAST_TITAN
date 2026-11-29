@@ -167,6 +167,8 @@ namespace CowMeat.Player
                 var booster = GetComponent<RobotBoosterFX>();
                 if (!booster) booster = gameObject.AddComponent<RobotBoosterFX>();
                 booster.Init(animator.transform, upper);
+                // Revision13: HP-driven smoke / sparks (visual only)
+                if (!GetComponent<RobotDamageFX>()) gameObject.AddComponent<RobotDamageFX>();
             }
         }
 

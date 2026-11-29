@@ -276,6 +276,7 @@ namespace CowMeat.Player
             cc.excludeLayers = 1 << CombatLayers.Debris;
             if (boost < 0f) boost = maxBoost;
             if (muzzle && !muzzleLeft) muzzleLeft = CreateLeftMuzzle();
+            linkedCannon = GetComponent<RobotLinkedCannon>(); // Revision12: present only where the scene added it
         }
 
         private void OnEnable()
@@ -456,9 +457,13 @@ namespace CowMeat.Player
                 Fire(-fireTimer);
                 fireTimer += interval;
                 shotsThisFrame++;
+                MinigunRoundsFired++;
             }
             if (!fireHeld && fireTimer < 0f) fireTimer = 0f;
             if (minigunAudio || fireHeld) MinigunAudio.SetFiring(fireHeld);
+            // Revision12/16: the 20 cm cannons (both forearms, in turn) join the minigun every interval of continuous fire -
+            // only plain minigun fire (no missile aim, melee, Q / X - those already block fireHeld - or exchange stun)
+            if (linkedCannon) linkedCannon.Tick(dt, fireHeld && !missileAimActive && meleePhase == MeleePhase.None, aimPoint);
 
             // --- Velocity ---
             if (BoostPunchActive)
@@ -823,7 +828,6 @@ namespace CowMeat.Player
             {
                 var hitPoint = c.ClosestPoint(center);
                 target.ApplyDamage(damage, hitPoint);
-                GainUltimate(damage);
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
                 var ex = MeleeExchange.Instance;
                 if (kc && ex)
@@ -923,6 +927,9 @@ namespace CowMeat.Player
             return null;
         }
 
+        private RobotLinkedCannon linkedCannon;
+        /// <summary>Minigun rounds fired so far (smoke tests: 24/s check).</summary>
+        public int MinigunRoundsFired { get; private set; }
         private RobotMinigunAudio minigunAudio;
         private RobotMinigunAudio MinigunAudio => minigunAudio ? minigunAudio : (minigunAudio = RobotMinigunAudio.Attach(transform));
         private bool fireLeftNext;
@@ -1182,7 +1189,7 @@ namespace CowMeat.Player
                     else { var hs = sideHitCollider.GetComponentInParent<DestructibleStructure>(); if (hs) key = hs; }
                 }
                 bool firstOnThis = !knockHeavy || !key || knockSelfHit.Add(key);
-                if (knockHeavy) { LastKnockImpactSpeed = into; if (firstOnThis) KnockBuildingImpacts++; }
+                if (knockHeavy) { LastKnockImpactSpeed = into; if (firstOnThis) { KnockBuildingImpacts++; BgmDirector.Duck(0.58f, 0.15f); } }
                 float self = firstOnThis ? Mathf.Min(into * knockbackSelfDamage, knockSelfCap - knockSelfDealt) : 0f;
                 if (!dead && self > 0f) { knockSelfDealt += self; Health.ApplyDamage(self, p); }
             }

@@ -1,0 +1,319 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0b140f59946d69e43914016334a2ac8a, type: 3}
+  m_Name: SfxBank
+  m_EditorClassIdentifier: 
+  entries:
+  - key: 0
+    variants:
+    - {fileID: 8300000, guid: 16a2414840588de4d9d783704bcf6d57, type: 3}
+    - {fileID: 8300000, guid: 72cdc922f1fffb342baf19a948405056, type: 3}
+    - {fileID: 8300000, guid: 1c5c9d6ff05157448b54cb973e4567da, type: 3}
+    gain: 0.9
+    pitchJitter: {x: 0.94, y: 1.06}
+    pitchFollow: 0.3
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.75
+    minDistance: 100
+    maxDistance: 1400
+  - key: 1
+    variants:
+    - {fileID: 8300000, guid: ed441a55509d39c44a2442e1d7637abe, type: 3}
+    - {fileID: 8300000, guid: c8b866593525c724d9db82f6ef881ebd, type: 3}
+    - {fileID: 8300000, guid: bc647ec0931e77c4dbfc101a5e9c16e4, type: 3}
+    - {fileID: 8300000, guid: d3171f35a2bf6d24bbcf7661a5901bcf, type: 3}
+    gain: 1
+    pitchJitter: {x: 0.94, y: 1.05}
+    pitchFollow: 0.3
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.75
+    minDistance: 120
+    maxDistance: 1600
+  - key: 2
+    variants:
+    - {fileID: 8300000, guid: 86fb245a83cd2114c821cdeb51e64da8, type: 3}
+    - {fileID: 8300000, guid: 732b0994aa3427044b5fe0f9d43977ff, type: 3}
+    - {fileID: 8300000, guid: 167b3db333a974946adbe55c2359650d, type: 3}
+    gain: 0.7
+    pitchJitter: {x: 0.94, y: 1.06}
+    pitchFollow: 0.15
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 100
+    maxDistance: 1400
+  - key: 3
+    variants:
+    - {fileID: 8300000, guid: 94679767f0e090147b7e71d04290e8a5, type: 3}
+    - {fileID: 8300000, guid: 3441158ac70e73541a55257086123c9a, type: 3}
+    - {fileID: 8300000, guid: c1584f557db72a54bba034b2c36947da, type: 3}
+    - {fileID: 8300000, guid: ff993d67102439a41861f6644ad0381c, type: 3}
+    gain: 1
+    pitchJitter: {x: 0.92, y: 1.06}
+    pitchFollow: 0.25
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.85
+    minDistance: 90
+    maxDistance: 1400
+  - key: 4
+    variants:
+    - {fileID: 8300000, guid: 6de66a8e71248a547b1ded27fa69acd4, type: 3}
+    - {fileID: 8300000, guid: bf08bb3e065b7f649abc3cb7ef4524a9, type: 3}
+    - {fileID: 8300000, guid: ed6919a83a23eed45bc6deeebe1b968c, type: 3}
+    - {fileID: 8300000, guid: 072e15b8db31d4049a91087593c986b7, type: 3}
+    gain: 0.85
+    pitchJitter: {x: 0.9, y: 1.08}
+    pitchFollow: 0.25
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.85
+    minDistance: 70
+    maxDistance: 1200
+  - key: 6
+    variants:
+    - {fileID: 8300000, guid: a1b9dba340f21f24391e8f9ec6799740, type: 3}
+    gain: 0.9
+    pitchJitter: {x: 1, y: 1}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 160
+    maxDistance: 1600
+  - key: 7
+    variants:
+    - {fileID: 8300000, guid: 14f57c5185adcc74a9d6eaeacbb8d44a, type: 3}
+    - {fileID: 8300000, guid: 9c23fb7cb0946d74b94ff3a8f550436a, type: 3}
+    - {fileID: 8300000, guid: 98dd4876f3bb3fd4f903a1ec35decfa4, type: 3}
+    - {fileID: 8300000, guid: d518ad05992456f45bd2c2eee9a903af, type: 3}
+    gain: 1
+    pitchJitter: {x: 0.95, y: 1.04}
+    pitchFollow: 0.3
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.5
+    minDistance: 250
+    maxDistance: 2200
+  - key: 8
+    variants:
+    - {fileID: 8300000, guid: 48cfa6dc79118bf43981ce454c994e0b, type: 3}
+    - {fileID: 8300000, guid: 386bbdfc7ff9cc44d8ab7e05b16f2d84, type: 3}
+    - {fileID: 8300000, guid: e3e5287ace3c7a54ba0f814eeeb55dc0, type: 3}
+    - {fileID: 8300000, guid: 6140007a0e69f914693a88ca698e2bd8, type: 3}
+    gain: 1
+    pitchJitter: {x: 0.94, y: 1.05}
+    pitchFollow: 0.25
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.7
+    minDistance: 140
+    maxDistance: 1800
+  - key: 9
+    variants:
+    - {fileID: 8300000, guid: 571922513e73b75478d8f72d58a9a1e0, type: 3}
+    - {fileID: 8300000, guid: 9cb69ba451a80f7449c3c7a516773bdb, type: 3}
+    - {fileID: 8300000, guid: 050d82b582808c449ac3bd2f5de6b8f8, type: 3}
+    - {fileID: 8300000, guid: 3a8e70dfeab6f9241a13a3bb985cb518, type: 3}
+    gain: 0.95
+    pitchJitter: {x: 0.92, y: 1.06}
+    pitchFollow: 0.25
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.8
+    minDistance: 100
+    maxDistance: 1500
+  - key: 10
+    variants:
+    - {fileID: 8300000, guid: 67317d70501f776429094fc65dd87edb, type: 3}
+    - {fileID: 8300000, guid: e5492507108c5774397ebc87c1d8d80f, type: 3}
+    gain: 0.85
+    pitchJitter: {x: 0.95, y: 1.05}
+    pitchFollow: 0.3
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.55
+    minDistance: 120
+    maxDistance: 1400
+  - key: 11
+    variants:
+    - {fileID: 8300000, guid: ad001792468e657479596cee82373e5c, type: 3}
+    - {fileID: 8300000, guid: 4cda042216a251749a62d51468d2ebe9, type: 3}
+    gain: 0.9
+    pitchJitter: {x: 0.96, y: 1.04}
+    pitchFollow: 0.2
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 120
+    maxDistance: 1400
+  - key: 13
+    variants:
+    - {fileID: 8300000, guid: 61e159750e7bdca43913b6201cb7735d, type: 3}
+    - {fileID: 8300000, guid: 29853a2b1cec00f46b5791270b0c710a, type: 3}
+    gain: 0.7
+    pitchJitter: {x: 0.93, y: 1.08}
+    pitchFollow: 0.2
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 100
+    maxDistance: 1300
+  - key: 14
+    variants:
+    - {fileID: 8300000, guid: 2777d913031a12748a322f82324b6f95, type: 3}
+    - {fileID: 8300000, guid: 1259ff8c7c205944a8626eb958f4b4a7, type: 3}
+    - {fileID: 8300000, guid: 9ccb247711322c64f8ec52c3e8850abb, type: 3}
+    gain: 0.8
+    pitchJitter: {x: 0.93, y: 1.05}
+    pitchFollow: 0.2
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 100
+    maxDistance: 1200
+  - key: 15
+    variants:
+    - {fileID: 8300000, guid: 5dc3678a005616249ba993115e8d8786, type: 3}
+    - {fileID: 8300000, guid: 9ba10f1404e636141978c654a0ca1a54, type: 3}
+    - {fileID: 8300000, guid: 9134eeea6c034494289859fda168cbcc, type: 3}
+    gain: 0.9
+    pitchJitter: {x: 0.92, y: 1.06}
+    pitchFollow: 0.3
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.75
+    minDistance: 120
+    maxDistance: 1400
+  - key: 17
+    variants:
+    - {fileID: 8300000, guid: 122522b0498255c4fa549a8f197e93fc, type: 3}
+    - {fileID: 8300000, guid: 58a11b450660cb44fae196c10de7f688, type: 3}
+    - {fileID: 8300000, guid: d7b54f817bb8566408b6d85cb6ca8f2c, type: 3}
+    gain: 0.9
+    pitchJitter: {x: 0.94, y: 1.05}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.6
+    minDistance: 200
+    maxDistance: 1800
+  - key: 18
+    variants:
+    - {fileID: 8300000, guid: 500c5d56dd861764a83efbd388e38346, type: 3}
+    - {fileID: 8300000, guid: cc8c92c1d87ceed4a9e86611ecb37b9d, type: 3}
+    - {fileID: 8300000, guid: 4382cee33ce09a64388c62de5ae3442c, type: 3}
+    gain: 0.6
+    pitchJitter: {x: 0.9, y: 1.1}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.7
+    minDistance: 60
+    maxDistance: 700
+  - key: 19
+    variants:
+    - {fileID: 8300000, guid: 68c8c67e026cde1419ad0338419b7a5f, type: 3}
+    - {fileID: 8300000, guid: 07ce88cc69ceea54683aa92601817827, type: 3}
+    - {fileID: 8300000, guid: c49fa5ab33ee1c2428f031f5a3e475f5, type: 3}
+    - {fileID: 8300000, guid: 612bd7fd10ccf72418919dac39468c39, type: 3}
+    gain: 0.55
+    pitchJitter: {x: 0.88, y: 1.08}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.85
+    minDistance: 50
+    maxDistance: 900
+  - key: 20
+    variants:
+    - {fileID: 8300000, guid: e543f9b608f79b949984be98e7bddc74, type: 3}
+    gain: 1
+    pitchJitter: {x: 1, y: 1}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.55
+    minDistance: 120
+    maxDistance: 1400
+  - key: 21
+    variants:
+    - {fileID: 8300000, guid: f8d05ef38e927c244894326370a685e5, type: 3}
+    gain: 0.8
+    pitchJitter: {x: 0.95, y: 1.05}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.55
+    minDistance: 120
+    maxDistance: 1400
+  - key: 22
+    variants:
+    - {fileID: 8300000, guid: 81bfd3260a039b3419419e4891436d49, type: 3}
+    gain: 0.8
+    pitchJitter: {x: 0.97, y: 1.03}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.5
+    minDistance: 150
+    maxDistance: 1500
+  - key: 23
+    variants:
+    - {fileID: 8300000, guid: 53e83e1c73128b84188bc8abc3a879ab, type: 3}
+    gain: 0.8
+    pitchJitter: {x: 0.97, y: 1.03}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.5
+    minDistance: 150
+    maxDistance: 1500
+  - key: 26
+    variants:
+    - {fileID: 8300000, guid: 089979ebe30f78f4da4eb677381f9b3b, type: 3}
+    gain: 1
+    pitchJitter: {x: 1, y: 1}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.5
+    minDistance: 150
+    maxDistance: 1500
+  - key: 24
+    variants:
+    - {fileID: 8300000, guid: cf95779926e68cc44b6aace775ab09f3, type: 3}
+    - {fileID: 8300000, guid: 2fd9b4a68d9aa654b90a84b2746f7eac, type: 3}
+    gain: 0.7
+    pitchJitter: {x: 0.95, y: 1.05}
+    pitchFollow: 0
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.45
+    minDistance: 300
+    maxDistance: 2500
+  - key: 25
+    variants:
+    - {fileID: 8300000, guid: d6e68ce9c8f2600478ad550b186769d8, type: 3}
+    - {fileID: 8300000, guid: be9e2971275115242b999da9dd10ae8c, type: 3}
+    - {fileID: 8300000, guid: 2470b23da613dce4489ea45ed2469f7a, type: 3}
+    - {fileID: 8300000, guid: 922191df2f083494dad71b2325b0dcfc, type: 3}
+    gain: 0.5
+    pitchJitter: {x: 0.9, y: 1.1}
+    pitchFollow: 0.1
+    layer: []
+    layerGain: 0.7
+    spatialBlend: 0.9
+    minDistance: 40
+    maxDistance: 700

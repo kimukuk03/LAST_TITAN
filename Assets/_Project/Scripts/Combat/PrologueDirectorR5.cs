@@ -27,11 +27,20 @@ namespace CowMeat.Combat
     public class PrologueDirectorR5 : MonoBehaviour
     {
         public string battleScenePath = "Assets/_Project/Scenes/Main/CombatCity.unity";
-        public Vector3 kaijuPos = new Vector3(20f, 0f, 215f);
+        [Tooltip("Kaiju start (Revision15: x 20 -> 10, nearer the avenue centre so its walk never cuts the east-side blocks).")]
+        public Vector3 kaijuPos = new Vector3(10f, 0f, 215f);
         [Tooltip("End of the pinned claw sweep (kaiju local space, measured): where the red titan's shoulder is placed.")]
         public Vector3 sweepEndLocal = new Vector3(25f, 31f, 17f);
         public float walkSpeed = 4.5f;
         public float duration = 14.5f;
+        [Tooltip("Revision15: how much the red titan's fall follows the avenue (the kaiju's heading) instead of the blow (0..1). " +
+                 "High = it goes down along the street, clear of the west-side blocks and of the kaiju's path.")]
+        [Range(0f, 1f)] public float fallAlongAvenue = 0.95f;
+        [Tooltip("Revision15: instant body tip away from the blow on the impact frame (deg), handed over to the death clip.")]
+        public float impactLean = 9f;
+
+        /// <summary>The camera keys were authored for the kaiju at x = 20; they follow its start so the framing is kept.</summary>
+        private float CamDX => kaijuPos.x - 20f;
 
         private Camera cam;
         private KaijuController kaiju;
@@ -50,7 +59,19 @@ namespace CowMeat.Combat
         private float kSpeed;
         private float fade = 0f, fadeTarget = 0f, shakeAmp;
         private bool leaving;
+        private bool clawLive; // claw state on, no hit yet: contact is tested in LateUpdate (after the Animator posed the hand)
         private float prevFootL, prevFootR, velFootL, velFootR, lastKStep;
+
+        /// <summary>
+        /// Final polish: the prologue scene has no WeatherDirector, so it ran on the raw default skybox (clear blue sky,
+        /// sun 1.25, light-blue ambient, thin fog) while the battle it cuts into is overcast. The battle's own director is
+        /// added here (same overcast look, cloud dome, fog, ambient, sun) - before the first frame, prologue only.
+        /// </summary>
+        private void Awake()
+        {
+            // checked on this object only: entered from the title, the battle scene's director may still be alive here
+            if (!GetComponent<WeatherDirector>()) gameObject.AddComponent<WeatherDirector>();
+        }
 
         private void Start()
         {
@@ -143,10 +164,11 @@ namespace CowMeat.Combat
             titanBack = -titan.transform.forward;
 
             // the titans that fell before, strewn along the avenue the kaiju came down (prologue decoration only)
-            // (west half of the avenue: the kaiju walks down the east half, so the final high shot sees them beside it)
-            Wreck(model, new Vector3(-25f, 0f, 145f), 10f, TitanWreck.Pose.Fallen, new Color(0.35f, 0.55f, 0.3f), false, true);
+            // (west half of the avenue: the kaiju walks down the centre-east, so the final high shot sees them beside it)
+            Wreck(model, new Vector3(-30f, 0f, 312f), 10f, TitanWreck.Pose.Fallen, new Color(0.35f, 0.55f, 0.3f), false, true); // R15: was (-25, 145): the red titan's fall line
             Wreck(model, new Vector3(-27f, 0f, 220f), -30f, TitanWreck.Pose.Fallen, new Color(0.85f, 0.55f, 0.2f), true, false);
-            Wreck(model, new Vector3(-6f, 0f, 238f), 75f, TitanWreck.Pose.ArmOnly, new Color(0.35f, 0.55f, 0.3f), false, false);
+            Wreck(model, new Vector3(-14f, 0f, 238f), 75f, // R15: x -6 -> -14 (kaiju start moved 10 m west)
+                TitanWreck.Pose.ArmOnly, new Color(0.35f, 0.55f, 0.3f), false, false);
             Wreck(model, new Vector3(-27f, 0f, 258f), 160f, TitanWreck.Pose.Leaning, new Color(0.55f, 0.55f, 0.6f), true, false);
             Wreck(model, new Vector3(-8f, 0f, 285f), 25f, TitanWreck.Pose.Fallen, new Color(0.55f, 0.55f, 0.6f), false, false);
         }
@@ -175,7 +197,7 @@ namespace CowMeat.Combat
 
                 if (!windup && t > clawAt) { windup = true; SetKaijuState(KaijuState.ClawWindup); }
                 if (windup && !claw && t > clawAt + windupLen) { claw = true; SetKaijuState(KaijuState.Claw); }
-                if (claw && hitTime < 0f) CheckClawContact();
+                clawLive = claw && hitTime < 0f; // the contact test itself runs in LateUpdate, on this frame's hand pose
                 if (hitTime > 0f && landTime < 0f) CheckLanding();
                 // The death clip is entered from Any State while Dead is set: once it lies in DeathPose, clear Dead so
                 // the fall is not restarted from a standing pose (that made the fallen titan "get up" in R4).
@@ -198,22 +220,27 @@ namespace CowMeat.Combat
             Leave(false);
         }
 
-        /// <summary>Impact = the frame the striking hand is nearest the titan's shoulder (no early / late reaction).</summary>
+        /// <summary>
+        /// Impact = the frame the striking hand is nearest the titan's shoulder (no early / late reaction).
+        /// Revision15: called from LateUpdate (the coroutine saw the previous frame's hand pose), and the closest
+        /// approach is predicted from the hand's velocity, so the blow registers on the contact frame instead of one or
+        /// two frames after it. The safety now fires at the end of the swing (was 0.7 s after it: the late reaction).
+        /// </summary>
         private void CheckClawContact()
         {
-            if (!titan || !tShoulder) return;
-            foreach (var h in new[] { handR, handL })
-            {
-                if (!h) continue;
-                float d = Vector3.Distance(h.position, tShoulder.position);
-                if (h == handR || strikeHand == h)
-                {
-                    bool passing = d > prevHandDist + 0.05f && prevHandDist < 13f; // closest approach was last frame
-                    if (d < 7.5f || passing) { Impact(h); return; }
-                    prevHandDist = d;
-                }
-            }
-            if (kaiju && t > 1.0f + kaiju.clawWindup + 0.7f && handR) Impact(handR); // safety
+            if (!titan || !tShoulder || !handR) return;
+            var hp = handR.position;
+            var sp = tShoulder.position;
+            float d = Vector3.Distance(hp, sp);
+            float dt = Mathf.Max(1e-4f, Time.deltaTime);
+            bool first = prevHandDist > 1e6f;
+            var step = first ? Vector3.zero : hp - lastHandPos;
+            float dNext = Vector3.Distance(hp + step, sp);
+            bool atClosest = !first && d < prevHandDist && dNext >= d && d < 18f; // next frame it would be further away
+            bool passed = !first && d > prevHandDist + 0.05f && prevHandDist < 18f;
+            if (d < 9f || atClosest || passed) { Impact(handR); return; }
+            prevHandDist = d;
+            if (kaiju && t > 1.0f + kaiju.clawWindup + Mathf.Max(0.2f, kaiju.clawActive)) Impact(handR); // safety: swing over
         }
 
         private Vector3 lastHandPos;
@@ -229,7 +256,10 @@ namespace CowMeat.Combat
             var r = contactPoint - (tUpper ? tUpper.position : titan.transform.position); r.y = 0f;
             twistSign = Vector3.Cross(r, blowDir).y >= 0f ? 1f : -1f;
             // the death clip falls backwards: pivot the stance so the body lands on its side, along the blow
-            var lie = (blowDir * 0.6f + titanBack * 0.4f).normalized;
+            // Revision15: mostly along the avenue (the kaiju's heading), a little with the blow: it no longer falls into
+            // the west-side blocks and lies clear of the kaiju's walk
+            var avenue = kaiju ? kaiju.transform.forward : Vector3.back; avenue.y = 0f;
+            var lie = Vector3.Lerp((blowDir * 0.6f + titanBack * 0.4f).normalized, (avenue.normalized * 0.8f + blowDir * 0.2f).normalized, fallAlongAvenue).normalized;
             fallYaw = Vector3.SignedAngle(titanBack, lie, Vector3.up);
             pivot = tFootL && tFootR ? (tFootL.position + tFootR.position) * 0.5f : titan.transform.position;
             pivot.y = 0f;
@@ -301,6 +331,7 @@ namespace CowMeat.Combat
         private void LateUpdate()
         {
             PinKaiju();
+            if (clawLive && hitTime < 0f) CheckClawContact();
             if (titan && hitTime >= 0f) TitanReaction(t - hitTime);
             if (handR) lastHandPos = handR.position;
         }
@@ -323,15 +354,20 @@ namespace CowMeat.Combat
         /// </summary>
         private void TitanReaction(float k)
         {
-            float snap = 1f - Mathf.Exp(-k * 12f);                    // reaches the twist within ~0.2 s
-            float jolt = Mathf.Exp(-k * 6f) * Mathf.Clamp01(k / 0.05f); // short kick right after the blow
+            // Revision15: visible on the impact frame itself (no ramp-in): ~60 % of the twist two frames later
+            float snap = 1f - Mathf.Exp(-(k + 0.016f) * 28f);
+            float jolt = Mathf.Exp(-k * 7f);                            // the kick peaks on the blow
             var up = Vector3.up;
             var right = titan.transform.right;
 
             // stance pivot (feet stay where they are): 0 at the blow -> full by the time it hits the street
-            float yawU = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((k - 0.15f) / 1.3f));
+            float yawU = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((k - 0.04f) / 1.2f));
             var rot = Quaternion.AngleAxis(fallYaw * yawU, up);
-            titan.transform.SetPositionAndRotation(pivot + rot * (titanPos0 - pivot), rot * titanRot0);
+            // instant knock: the body tips away from the blow about its feet on the impact frame, then hands the fall
+            // over to the death clip (which blends in over 0.1 s and starts slowly)
+            float lean = impactLean * snap * Mathf.Clamp01((1.1f - k) / 0.6f);
+            var full = Quaternion.AngleAxis(lean, Vector3.Cross(up, blowDir).normalized) * rot;
+            titan.transform.SetPositionAndRotation(pivot + full * (titanPos0 - pivot), full * titanRot0);
 
             float twist = twistSign * (22f * snap + 6f * jolt);
             if (tUpper) tUpper.rotation = Quaternion.AngleAxis(twist, up) * Quaternion.AngleAxis(9f * jolt, Vector3.Cross(up, blowDir)) * tUpper.rotation;
@@ -363,8 +399,8 @@ namespace CowMeat.Combat
                 case 1: return Vector3.Lerp(kaijuPos, titanPos0, 0.6f) + Vector3.up * 24f;           // the blow
                 case 2: return Vector3.Lerp(chest, kp + Vector3.up * 26f, 0.5f) + Vector3.down * 6f;  // titan down, kaiju on
                 case 3: return kp + Vector3.up * 26f + Vector3.forward * 10f;                         // the kaiju passes it
-                case 4: return new Vector3(0f, 8f, 178f);                                            // kaiju + its trail
-                default: return new Vector3(3f, 12f, 192f);                                           // high: wrecks behind it
+                case 4: return new Vector3(CamDX, 8f, 178f);                                         // kaiju + its trail
+                default: return new Vector3(3f + CamDX, 12f, 192f);                                  // high: wrecks behind it
             }
         }
 
@@ -377,7 +413,7 @@ namespace CowMeat.Combat
             // global ease: the move starts and ends softly, constant speed between (Catmull-Rom keeps it C1)
             var p0 = Pos[Mathf.Max(0, i - 1)]; var p1 = Pos[i]; var p2 = Pos[i + 1]; var p3 = Pos[Mathf.Min(Pos.Length - 1, i + 2)];
             float ue = i == 0 ? u * u * (3f - 2f * u) * 0.5f + u * 0.5f : i == Keys.Length - 2 ? 1f - (1f - u) * (1f - u) * 0.5f - (1f - u) * 0.5f : u;
-            var pos = CatmullRom(p0, p1, p2, p3, ue);
+            var pos = CatmullRom(p0, p1, p2, p3, ue) + Vector3.right * CamDX; // keys authored for kaiju x = 20
             var l0 = LookKey(Mathf.Max(0, i - 1)); var l1 = LookKey(i); var l2 = LookKey(i + 1); var l3 = LookKey(Mathf.Min(Keys.Length - 1, i + 2));
             var look = CatmullRom(l0, l1, l2, l3, Mathf.SmoothStep(0f, 1f, u));
 

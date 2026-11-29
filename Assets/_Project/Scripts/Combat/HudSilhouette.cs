@@ -140,7 +140,9 @@ namespace CowMeat.Combat
             }
             for (int i = 0; i < n; i++) buf[i] = region[i] >= 0 ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
             set.full = Tex(buf, res);
-            // outline: 2 px silhouette edge; 1 px borders between regions
+            // outline: silhouette edge (2 px per 256 of capture) and region borders (1 px per 256).
+            // Revision21b: the edge width follows the capture size, so a 512 capture drawn smaller keeps the same look.
+            int er = Mathf.Max(2, res / 128), brd = Mathf.Max(1, res / 256);
             for (int y = 0; y < res; y++)
                 for (int x = 0; x < res; x++)
                 {
@@ -149,13 +151,13 @@ namespace CowMeat.Combat
                     if (region[i] >= 0)
                     {
                         bool edge = false, border = false;
-                        for (int dy = -2; dy <= 2 && !edge; dy++)
-                            for (int dx = -2; dx <= 2; dx++)
+                        for (int dy = -er; dy <= er && !edge; dy++)
+                            for (int dx = -er; dx <= er; dx++)
                             {
-                                int xx = x + dx, yy = y + dy;
-                                if (Mathf.Abs(dx) + Mathf.Abs(dy) > 2) continue;
+                                int xx = x + dx, yy = y + dy, md = Mathf.Abs(dx) + Mathf.Abs(dy);
+                                if (md > er) continue;
                                 if (xx < 0 || yy < 0 || xx >= res || yy >= res || region[yy * res + xx] < 0) { edge = true; break; }
-                                if (Mathf.Abs(dx) + Mathf.Abs(dy) == 1 && region[yy * res + xx] != region[i]) border = true;
+                                if (md <= brd && region[yy * res + xx] != region[i]) border = true;
                             }
                         a = edge ? (byte)255 : border ? (byte)140 : (byte)0;
                     }
@@ -182,9 +184,11 @@ namespace CowMeat.Combat
 
         private static Texture2D Tex(Color32[] px, int res)
         {
-            var t = new Texture2D(res, res, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+            // Revision21b: captured larger than it is drawn and mip-mapped (trilinear) - the hard 0/1 mask used to be
+            // magnified with bilinear filtering, which smeared every edge of the kaiju / titan panels
+            var t = new Texture2D(res, res, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 0, hideFlags = HideFlags.DontSave };
             t.SetPixels32(px);
-            t.Apply(false, true); // no CPU copy kept
+            t.Apply(true, true); // no CPU copy kept
             return t;
         }
 

@@ -9,7 +9,8 @@ namespace CowMeat.Combat
     ///   1  Street-level side shot beside where the blue titan's left foot will land. The foot swings in from out of
     ///      frame and plants - ONE step: the walk clip is scrubbed over exactly one left-foot swing (measured phases
     ///      0.06 -> 0.57) while the body advances so the right (support) foot stays planted. Contact: heavy thud, dust,
-    ///      lens jolt. The pose then holds (no further steps).
+    ///      lens jolt. A short beat, then (Revision15) the settle: the body carries on over the planted foot, the rear
+    ///      foot comes up and the titan stops in the game's standing stance (rig + pose layer on) - no held mid-stride.
     ///   2  The camera travels back and up past the leg, the torso and the head, the kaiju far ahead facing the titan,
     ///      and arrives exactly on the third-person camera's pose (position, rotation, FOV computed by the camera
     ///      itself), so there is no jump when it takes over. Control and the kaiju AI start on that frame.
@@ -18,8 +19,16 @@ namespace CowMeat.Combat
     [DefaultExecutionOrder(1000)] // after the Animator and ThirdPersonCamera
     public class BattleIntroR5 : MonoBehaviour
     {
-        public float stepTime = 1.35f, holdTime = 0.35f, revealTime = 3.4f;
+        public float stepTime = 1.35f, holdTime = 0.2f, revealTime = 3.4f;
+        [Tooltip("Revision15 settle after the planted step: the body carries on over the planted foot, the rear foot comes " +
+                 "up and the titan stops in the game's own standing stance (rig + pose layer on), as the camera rises (s).")]
+        public float settleTime = 1.1f;
+        [Tooltip("Distance the body carries on during the settle, as a fraction of the step's advance.")]
+        [Range(0f, 1f)] public float settleStride = 0.5f;
         private const float N0 = 0.06f, N1 = 0.57f, LockEnd = 0.40f; // walk-cycle phases (measured)
+        private Vector3 stepEnd;   // root when the step plants (startPos minus the settle carry)
+        private float settleAdv;
+        private bool settling;
 
         private CombatGameManager gm;
         private PlayerRobotController robot;
@@ -78,17 +87,25 @@ namespace CowMeat.Combat
             rate = advLock / (LockEnd - N0);
             float advTotal = advLock + rate * (N1 - LockEnd);
             Pose(N1);
-            land = footL.position; land.y = 0f; // robot at startPos: where the step lands
-            // the camera pose the fight will use (the third-person camera computes it from the final stance)
+            // the camera pose the fight will use (the third-person camera computes it from the final position)
             tpc.SnapToTarget();
             tpcPos = cam.transform.position; tpcRot = cam.transform.rotation; tpcFov = cam.fieldOfView;
+            // Revision15: the step plants a little short of startPos; the settle carries the body the rest of the way,
+            // so the fight still starts exactly at startPos
+            settleAdv = advTotal * settleStride;
+            stepEnd = startPos - fwd * settleAdv;
+            robot.transform.position = stepEnd;
+            Pose(N1);
+            land = footL.position; land.y = 0f; // where the step lands
 
-            stepStart = startPos - fwd * advTotal;
+            stepStart = stepEnd - fwd * advTotal;
             robot.transform.position = stepStart;
             Pose(N0);
 
             // street level on the titan's left, a little ahead of the landing spot: the foot comes in from the side
-            groundPos = land - right * 26f + fwd * 7f + Vector3.up * 1.4f;
+            // (R15: the lens stays where it was before the settle carry shortened the step - moving it back with the
+            // landing spot brought a titan wreck into the top-left of the frame; it now just turns to the foot)
+            groundPos = land + fwd * settleAdv - right * 26f + fwd * 7f + Vector3.up * 1.4f;
             // aimed a little ahead of the landing spot: the planted right foot and the lifting left foot start out of
             // frame (behind, to the right), so the left foot enters the shot as it swings forward
             groundLook = land + Vector3.up * 5f + fwd * 8f;
@@ -122,7 +139,8 @@ namespace CowMeat.Combat
             if (stage < 3 && robot && (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Return)))
             {
                 robot.transform.position = startPos;
-                Pose(N1);
+                if (!settling) Pose(N1);
+                BeginSettle(); // the rig blends the legs / arms into the standing stance during the skip blend
                 fromPos = cam.transform.position; fromRot = cam.transform.rotation; fromFov = cam.fieldOfView;
                 stage = 3;
                 t = 0f;
@@ -156,7 +174,7 @@ namespace CowMeat.Combat
             }
             else if (stage == 2)
             {
-                Pose(N1);
+                Settle(t);
                 float r = Mathf.Clamp01(t / revealTime);
                 float e = r * r * (3f - 2f * r);
                 // back and up past the leg, the torso and the head; ends on the play camera
@@ -179,13 +197,43 @@ namespace CowMeat.Combat
             }
             else if (stage == 3)
             {
-                Pose(N1);
+                robot.transform.position = startPos;
+                if (Rig) Rig.SetLocomotion(0f, true, false);
                 float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.6f));
                 cam.transform.SetPositionAndRotation(Vector3.Lerp(fromPos, tpcPos, u), Quaternion.Slerp(fromRot, tpcRot, u));
                 cam.fieldOfView = Mathf.Lerp(fromFov, tpcFov, u);
                 bars = 1f - u;
                 if (u >= 1f) Finish();
             }
+        }
+
+        private PlayerRobotRig Rig => rig as PlayerRobotRig;
+
+        /// <summary>
+        /// Revision15: from here the titan is driven like in the game (Animator running, PlayerRobotRig + TitanPoseLayer
+        /// on), only its root is moved by this script. The walk clip carries on from the planted step and blends to the
+        /// idle as the speed drops; the pose layer brings the legs into the fighting stance and the arms to their idle
+        /// posture with its own smoothing, so the last frame of the entrance is the gameplay idle itself.
+        /// </summary>
+        private void BeginSettle()
+        {
+            if (settling) return;
+            settling = true;
+            if (anim) anim.speed = 1f;
+            if (rig) rig.enabled = true;
+        }
+
+        /// <summary>Carry-on and stop: speed falls from the step's pace to zero (smoothstep), ending exactly on startPos.</summary>
+        private void Settle(float time)
+        {
+            BeginSettle();
+            float T = Mathf.Max(0.2f, settleTime);
+            float u = Mathf.Clamp01(time / T);
+            float v0 = 2f * settleAdv / T;                      // area under v0 * (1 - smoothstep) = settleAdv
+            float dist = v0 * T * (u - u * u * u + 0.5f * u * u * u * u);
+            float v = v0 * (1f - u * u * (3f - 2f * u));
+            robot.transform.position = u >= 1f ? startPos : stepEnd + fwd * dist;
+            if (Rig) Rig.SetLocomotion(u >= 1f ? 0f : v, true, false);
         }
 
         /// <summary>The foot meets the street: thud, dust ring, chips, lens jolt (same frame).</summary>

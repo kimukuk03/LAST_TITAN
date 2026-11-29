@@ -367,7 +367,7 @@ namespace CowMeat.Kaiju
         }
 
         /// <summary>
-        /// Revision11 marker: a large red-bordered white triangle with a red '!' right above the chunk, following it in
+        /// Revision11 marker (Revision15: HUD-style translucent triangle, amber '!', no white field) right above the chunk, following it in
         /// the hand and in flight. Its size comes from the chunk's projected size, clamped (never tiny far away, never
         /// covering the fighters up close). Off screen: at the screen edge (inner band) with a red arrow toward it.
         /// Gone the moment the throw can no longer hit (impact / harmless drop).
@@ -404,7 +404,7 @@ namespace CowMeat.Kaiju
             GUI.DrawTexture(new Rect(p.x - px * 0.5f, p.y - px * 0.5f, px, px), KaijuAttackFX.WarningIconR11);
             if (off)
             {
-                // red arrow just outside the triangle, pointing at the chunk
+                // HUD chevron just outside the triangle, pointing at the chunk
                 float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
                 var dir = d.normalized;
                 var ap = p + dir * (px * 0.72f);

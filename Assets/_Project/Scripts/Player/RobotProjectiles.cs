@@ -294,7 +294,6 @@ namespace CowMeat.Player
                 {
                     h.ApplyDamage(r.damage, hit.point);
                     CombatGameManager.ReportHit(false, false, false);
-                    if (PlayerRobotController.Instance) PlayerRobotController.Instance.GainUltimate(r.damage);
                     KaijuHitFx(hit, r.color);
                 }
                 return;
@@ -304,7 +303,6 @@ namespace CowMeat.Player
                 target.ApplyDamage(r.damage, hit.point);
                 var kp = target as CowMeat.Kaiju.KaijuPart;
                 CombatGameManager.ReportHit(false, kp && kp.part != CowMeat.Kaiju.KaijuWeakPoints.Part.Body, false);
-                if (PlayerRobotController.Instance) PlayerRobotController.Instance.GainUltimate(r.damage);
                 KaijuHitFx(hit, r.color);
                 return;
             }
@@ -323,6 +321,7 @@ namespace CowMeat.Player
                     CombatFX.Flash(hit.point + hit.normal, new Color(1f, 0.8f, 0.5f), 2.5f, 14f, 0.04f);
                 }
                 CombatFX.Sparks(hit.point, new Color(1f, 0.75f, 0.4f), 3, 18f);
+                CombatFX.Play(CombatFX.Sfx.BulletHit, hit.point, 0.45f); // Revision18: rounds cracking the facade (rate-limited)
                 dm.EmitChips(hit.point, Vector3.one * 1.5f, 4);
                 if (Random.value < 0.5f) dm.EmitDust(hit.point + hit.normal * 1.5f, 2f, 2);
             }

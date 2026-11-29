@@ -153,9 +153,16 @@ namespace CowMeat.Kaiju
             });
         }
 
-        /// <summary>Pulsing ground ring showing an attack's reach (telegraph), removed after <paramref name="time"/> s.</summary>
+        /// <summary>
+        /// Revision15: the reach ring reads as a debug range circle, so it is drawn only while a lab (KaijuAttackLab /
+        /// VFXLab) is running; battle scenes never show it (the attack's own windup / trails remain the telegraph).
+        /// </summary>
+        public static bool LabRangeRings;
+
+        /// <summary>Pulsing ground ring showing an attack's reach (lab only, see LabRangeRings), removed after <paramref name="time"/> s.</summary>
         public static void RangeRing(Transform follow, float radius, Color color, float time)
         {
+            if (!LabRangeRings) return;
             var go = new GameObject("KaijuFxRange");
             var rr = go.AddComponent<RangeRingFx>();
             rr.Init(follow, radius, color, time);
@@ -199,144 +206,129 @@ namespace CowMeat.Kaiju
             }
         }
 
-        // ------------------------------------------------------------------ warning icon (Revision09 debris marker)
+        // ------------------------------------------------------------------ warning icon (debris marker, Revision15 HUD style)
 
-        private static Texture2D warnIcon;
+        // Revision15: the thrown-debris warning is drawn as a HUD overlay, not a road sign: a translucent red-orange
+        // triangle (no white field), a bright orange stroke with a thin inner line and a soft outer glow, faint scan lines,
+        // and an amber '!'. The off-screen arrow is an open chevron in the same tone. All generated here (no image).
+        private static readonly Color HudWarnStroke = new Color(1f, 0.42f, 0.14f);
+        private static readonly Color HudWarnFill = new Color(0.95f, 0.2f, 0.06f);
+        private static readonly Color HudWarnMark = new Color(1f, 0.74f, 0.3f);
 
-        /// <summary>Red warning triangle, dark outline, white exclamation mark (generated once, 128 px, transparent outside).</summary>
-        public static Texture2D WarningIcon
+        private static Texture2D warnIcon, warnArrow;
+
+        /// <summary>Small debris marker (Revision09 slabs): the same HUD triangle as the large one.</summary>
+        public static Texture2D WarningIcon => WarningIconR11;
+
+        /// <summary>HUD warning triangle (256 px, transparent outside, no white): translucent fill, stroke, glow, amber '!'.</summary>
+        public static Texture2D WarningIconR11
         {
             get
             {
                 if (warnIcon) return warnIcon;
-                const int N = 128;
-                var t = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "WarnIcon" };
+                const int N = 256;
+                var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "HudWarnIcon", filterMode = FilterMode.Trilinear };
                 var px = new Color32[N * N];
-                // triangle: apex top centre, base at the bottom (texture y up)
-                Vector2 A = new Vector2(64f, 120f), B = new Vector2(6f, 12f), C = new Vector2(122f, 12f);
-                float Edge(Vector2 p, Vector2 a, Vector2 b)
-                {
-                    var ab = b - a;
-                    return (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / ab.magnitude;
-                }
+                // rounded triangle = distance to a smaller core triangle minus the corner radius
+                const float Round = 12f;
+                Vector2 A = new Vector2(128f, 230f - Round), B = new Vector2(20f + Round * 1.2f, 26f + Round * 0.6f), C = new Vector2(236f - Round * 1.2f, 26f + Round * 0.6f);
+                const float Stroke = 9f, Glow = 12f;
                 for (int y = 0; y < N; y++)
                     for (int x = 0; x < N; x++)
                     {
                         var p = new Vector2(x + 0.5f, y + 0.5f);
-                        // signed distance inside the triangle (min distance to the three edges; >0 inside)
-                        float d = Mathf.Min(Edge(p, A, B), Mathf.Min(Edge(p, B, C), Edge(p, C, A))); // vertices counter-clockwise: > 0 inside
-                        Color c = Color.clear;
-                        if (d > -1.5f)
+                        bool inside = EdgeSide(p, A, B) >= 0f && EdgeSide(p, B, C) >= 0f && EdgeSide(p, C, A) >= 0f;
+                        float de = Mathf.Min(SegDist(p, A, B), Mathf.Min(SegDist(p, B, C), SegDist(p, C, A)));
+                        float d = (inside ? -de : de) - Round; // < 0 inside the rounded triangle
+                        var col = Color.clear;
+                        if (d > 0f)
                         {
-                            float a = Mathf.Clamp01(d + 1.5f);
-                            c = d < 7f ? new Color(0.08f, 0.02f, 0.02f, a) : new Color(0.92f, 0.08f, 0.06f, 1f); // outline / red fill
-                            // exclamation mark: bar + dot
-                            bool bar = Mathf.Abs(x - 64f) < 7.5f && y > 44f && y < 96f;
-                            bool dot = (new Vector2(x, y) - new Vector2(64f, 31f)).magnitude < 8.5f;
-                            if (d >= 7f && (bar || dot)) c = new Color(1f, 0.97f, 0.9f, 1f);
+                            float g = Mathf.Clamp01(1f - d / Glow);
+                            col = WithA(HudWarnStroke, 0.32f * g * g); // soft outer glow
                         }
-                        px[y * N + x] = c;
+                        else
+                        {
+                            // translucent fill with faint scan lines (HUD, not a painted sign)
+                            float scan = (y / 3) % 2 == 0 ? 0.05f : 0f;
+                            col = WithA(HudWarnFill, 0.2f + scan);
+                            // inner thin line, a few px inside the stroke
+                            float inner = 1f - Mathf.Clamp01(Mathf.Abs(d + Stroke + 5f) - 0.8f);
+                            col = Over(WithA(HudWarnStroke, 0.55f * inner), col);
+                        }
+                        // main stroke (anti-aliased on both sides)
+                        float s = Mathf.Clamp01(0.5f - d) * Mathf.Clamp01(d + Stroke + 0.5f);
+                        col = Over(WithA(Color.Lerp(HudWarnStroke, Color.white, 0.12f), 0.95f * s), col);
+                        if (d < -Stroke)
+                        {
+                            // '!': tapered bar (capsule) + round dot, amber with a faint halo
+                            float bar = SegDist(p, new Vector2(128f, 104f), new Vector2(128f, 176f)) - Mathf.Lerp(8f, 11.5f, Mathf.InverseLerp(104f, 176f, y));
+                            float dot = (p - new Vector2(128f, 72f)).magnitude - 11f;
+                            float m = Mathf.Min(bar, dot);
+                            if (m < 6f) col = Over(WithA(HudWarnMark, 0.28f * Mathf.Clamp01(1f - m / 6f)), col);
+                            col = Over(WithA(HudWarnMark, 0.95f * Mathf.Clamp01(0.5f - m)), col);
+                        }
+                        px[y * N + x] = col;
                     }
                 t.SetPixels32(px);
-                t.Apply();
+                t.Apply(true);
                 warnIcon = t;
                 return t;
             }
         }
 
-        private static Texture2D warnIconR11, warnArrow;
-
-        /// <summary>
-        /// Revision11 thrown-debris warning sign (drawn here, no external image): thick red triangle border with rounded
-        /// corners, white inside, bold red '!' (bar + dot), thin dark outer rim so it reads on sky and on concrete.
-        /// </summary>
-        public static Texture2D WarningIconR11
-        {
-            get
-            {
-                if (warnIconR11) return warnIconR11;
-                const int N = 256;
-                var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "WarnIconR11", filterMode = FilterMode.Trilinear };
-                var px = new Color32[N * N];
-                // inset triangle; rounded by measuring the distance to a smaller triangle (offset outward by the radius)
-                const float Round = 14f;
-                Vector2 A = new Vector2(128f, 236f - Round), B = new Vector2(14f + Round * 1.2f, 22f + Round * 0.6f), C = new Vector2(242f - Round * 1.2f, 22f + Round * 0.6f);
-                float Edge(Vector2 p, Vector2 a, Vector2 b)
-                {
-                    var ab = b - a;
-                    return (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / ab.magnitude;
-                }
-                float SegDist(Vector2 p, Vector2 a, Vector2 b)
-                {
-                    var ab = b - a;
-                    float u = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
-                    return (a + ab * u - p).magnitude;
-                }
-                var red = new Color(0.86f, 0.06f, 0.05f, 1f);
-                var rim = new Color(0.12f, 0.02f, 0.02f, 1f);
-                for (int y = 0; y < N; y++)
-                    for (int x = 0; x < N; x++)
-                    {
-                        var p = new Vector2(x + 0.5f, y + 0.5f);
-                        bool inside = Edge(p, A, B) >= 0f && Edge(p, B, C) >= 0f && Edge(p, C, A) >= 0f;
-                        float de = Mathf.Min(SegDist(p, A, B), Mathf.Min(SegDist(p, B, C), SegDist(p, C, A)));
-                        float sd = inside ? -de : de;     // signed distance to the core triangle
-                        float d = sd - Round;             // rounded outline at distance Round
-                        Color c = Color.clear;
-                        if (d < 1.5f)
-                        {
-                            float a = Mathf.Clamp01(1.5f - d);
-                            if (d > -4f) c = new Color(rim.r, rim.g, rim.b, a * 0.9f);  // dark outer rim
-                            else if (d > -26f) c = red;                                  // thick red border
-                            else c = Color.white;                                         // white field
-                            if (d <= -26f && d > -27.5f) c = Color.Lerp(red, Color.white, (-26f - d) / 1.5f);
-                            // red '!': tapered bar + round dot
-                            float barW = Mathf.Lerp(9f, 13f, Mathf.InverseLerp(92f, 186f, y));
-                            bool bar = Mathf.Abs(x + 0.5f - 128f) < barW && y > 92f && y < 186f;
-                            bool barCap = (p - new Vector2(128f, 186f)).magnitude < 13f && y >= 186f;
-                            bool dot = (p - new Vector2(128f, 66f)).magnitude < 14f;
-                            if (d <= -26f && (bar || barCap || dot)) c = red;
-                        }
-                        px[y * N + x] = c;
-                    }
-                t.SetPixels32(px);
-                t.Apply(true);
-                warnIconR11 = t;
-                return t;
-            }
-        }
-
-        /// <summary>Red arrow head (points up in the texture) for the off-screen debris warning.</summary>
+        /// <summary>Off-screen pointer (points up in the texture): an open HUD chevron in the warning tone, with glow.</summary>
         public static Texture2D WarningArrow
         {
             get
             {
                 if (warnArrow) return warnArrow;
-                const int N = 64;
-                var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "WarnArrow" };
+                const int N = 128;
+                var t = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "HudWarnArrow", filterMode = FilterMode.Trilinear };
                 var px = new Color32[N * N];
-                Vector2 A = new Vector2(32f, 60f), B = new Vector2(4f, 8f), C = new Vector2(60f, 8f);
-                float Edge(Vector2 p, Vector2 a, Vector2 b)
-                {
-                    var ab = b - a;
-                    return (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / ab.magnitude;
-                }
+                Vector2 L = new Vector2(22f, 42f), T = new Vector2(64f, 98f), R = new Vector2(106f, 42f);
+                Vector2 L2 = new Vector2(38f, 22f), T2 = new Vector2(64f, 56f), R2 = new Vector2(90f, 22f);
                 for (int y = 0; y < N; y++)
                     for (int x = 0; x < N; x++)
                     {
                         var p = new Vector2(x + 0.5f, y + 0.5f);
-                        float d = Mathf.Min(Edge(p, A, B), Mathf.Min(Edge(p, B, C), Edge(p, C, A)));
-                        // notch at the base so it reads as an arrow head
-                        if (Edge(p, B, new Vector2(32f, 24f)) < 0f && Edge(p, new Vector2(32f, 24f), C) < 0f) d = -1f;
-                        Color c = Color.clear;
-                        if (d > -1.5f) c = d < 3f ? new Color(0.12f, 0.02f, 0.02f, Mathf.Clamp01(d + 1.5f)) : new Color(0.9f, 0.06f, 0.05f, 1f);
-                        px[y * N + x] = c;
+                        float d1 = Mathf.Min(SegDist(p, L, T), SegDist(p, T, R)) - 7f;    // main chevron
+                        float d2 = Mathf.Min(SegDist(p, L2, T2), SegDist(p, T2, R2)) - 4f; // trailing, fainter
+                        var col = Color.clear;
+                        float m = Mathf.Min(d1, d2);
+                        if (m < 10f) col = WithA(HudWarnStroke, 0.3f * Mathf.Pow(Mathf.Clamp01(1f - m / 10f), 2f));
+                        col = Over(WithA(HudWarnStroke, 0.5f * Mathf.Clamp01(0.5f - d2)), col);
+                        col = Over(WithA(Color.Lerp(HudWarnStroke, Color.white, 0.12f), 0.95f * Mathf.Clamp01(0.5f - d1)), col);
+                        px[y * N + x] = col;
                     }
                 t.SetPixels32(px);
                 t.Apply(true);
                 warnArrow = t;
                 return t;
             }
+        }
+
+        private static float EdgeSide(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            return (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / ab.magnitude;
+        }
+
+        private static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float u = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return (a + ab * u - p).magnitude;
+        }
+
+        private static Color WithA(Color c, float a) => new Color(c.r, c.g, c.b, Mathf.Clamp01(a));
+
+        /// <summary>Straight-alpha "over" composite.</summary>
+        private static Color Over(Color top, Color under)
+        {
+            float a = top.a + under.a * (1f - top.a);
+            if (a <= 1e-5f) return Color.clear;
+            var rgb = ((Vector4)top * top.a + (Vector4)under * under.a * (1f - top.a)) / a;
+            return new Color(rgb.x, rgb.y, rgb.z, a);
         }
 
         // ------------------------------------------------------------------ composite impacts

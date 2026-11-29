@@ -31,6 +31,18 @@ namespace CowMeat.Combat
 
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
+        // Revision16: collisions are off from the very first frame (Awake), on every child - body, arms, legs, loose
+        // parts; Start / ApplyPose then destroys them. Rigidbodies are frozen and stop detecting first, so nothing can
+        // push, block or catch a round / missile / the robot / the kaiju even for one physics step.
+        private void Awake() => DisablePhysics(gameObject);
+
+        /// <summary>Every Collider under <paramref name="root"/> disabled, every Rigidbody kinematic with detection off.</summary>
+        public static void DisablePhysics(GameObject root)
+        {
+            foreach (var col in root.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+            foreach (var rb in root.GetComponentsInChildren<Rigidbody>(true)) { rb.isKinematic = true; rb.detectCollisions = false; }
+        }
+
         private void Start() => ApplyPose();
 
         /// <summary>Colour, missing parts and pose (also usable by the prologue on a live titan: Pose.Standing).</summary>
@@ -51,6 +63,7 @@ namespace CowMeat.Combat
                 mpb.SetColor(ColorId, c);
                 r.SetPropertyBlock(mpb);
             }
+            DisablePhysics(gameObject);
             foreach (var col in GetComponentsInChildren<Collider>(true)) Destroy(col);
             foreach (var rb in GetComponentsInChildren<Rigidbody>(true)) Destroy(rb);
 
@@ -69,6 +82,41 @@ namespace CowMeat.Combat
             }
             if (pose == Pose.Leaning) transform.rotation *= Quaternion.AngleAxis(leanAngle, Vector3.forward);
             fxLocal = pose == Pose.Fallen ? new Vector3(0f, 6f, 0f) : pose == Pose.ArmOnly ? new Vector3(0f, 2f, 0f) : new Vector3(0f, 30f, 0f);
+            if (pose != Pose.Standing) ClearBuriedProps();
+        }
+
+        private static readonly Collider[] PropBuf = new Collider[64];
+
+        /// <summary>
+        /// Revision16: small street furniture standing inside the wreck (lamp posts: 0.5 m BoxColliders on Default) is
+        /// hidden by the mesh but still stopped the robot's 10 m CharacterController - it felt like the wreck blocked the
+        /// road. Their colliders are switched off; buildings, ground, the robot and the kaiju are never touched.
+        /// </summary>
+        private void ClearBuriedProps()
+        {
+            // footprint from the posed skeleton (skinned bounds only refresh when rendered, so at Start they still hold
+            // the standing pose); hidden parts (a torn-off arm's absent twin) are skipped
+            var b = new Bounds(transform.position, Vector3.zero);
+            foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (!smr.enabled) continue;
+                foreach (var bone in smr.bones) if (bone) b.Encapsulate(bone.position);
+            }
+            foreach (var mr in GetComponentsInChildren<MeshRenderer>()) if (mr.enabled) b.Encapsulate(mr.bounds);
+            b.Expand(new Vector3(6f, 4f, 6f)); // armour around the bones
+            var half = new Vector3(b.extents.x, Mathf.Max(2f, b.extents.y), b.extents.z);
+            int n = Physics.OverlapBoxNonAlloc(b.center, half, PropBuf, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = PropBuf[i];
+                if (!c || !c.enabled) continue;
+                int layer = c.gameObject.layer;
+                if (layer == CombatLayers.Building || layer == CombatLayers.Ground || layer == CombatLayers.Player || layer == CombatLayers.Kaiju) continue;
+                if (c.GetComponentInParent<Health>() || c.GetComponentInParent<CowMeat.City.IDamageable>() != null) continue;
+                var s = c.bounds.size;
+                if (Mathf.Max(s.x, s.z) > 6f || s.y > 16f) continue; // props only (a lamp post is 0.5 x 10 x 0.5)
+                c.enabled = false;
+            }
         }
 
         private void Update()

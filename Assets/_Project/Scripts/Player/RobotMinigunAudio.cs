@@ -39,9 +39,17 @@ namespace CowMeat.Player
         {
             if (on && !firing && source)
             {
+                // Revision18: the recorded 24-round loop (bank key MinigunLoop) when recorded sound is on, else the
+                // generated one; a short spin-up on the trigger, a spin-down + rattle on release
+                var rec = CowMeat.Combat.CombatFX.RecordedClip(CowMeat.Combat.CombatFX.Sfx.MinigunLoop);
+                var want = rec ? rec : Clip();
+                if (source.clip != want) { source.Stop(); source.clip = want; }
                 source.time = 0f;
                 if (!source.isPlaying) source.Play();
+                CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.MinigunStart, transform.position, 0.8f);
             }
+            else if (!on && firing && source)
+                CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.MinigunStop, transform.position, 0.75f);
             firing = on;
         }
 

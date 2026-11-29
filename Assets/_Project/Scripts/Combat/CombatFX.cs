@@ -5,14 +5,33 @@ using UnityEngine;
 namespace CowMeat.Combat
 {
     /// <summary>
-    /// Combat feedback without external assets: hit sparks (additive particles), short flash lights, hit-stop and
-    /// procedurally synthesized sound effects (no audio files in the project). Created on first use.
+    /// Combat feedback: hit sparks (additive particles), short flash lights, hit-stop and sound effects. Sounds come from
+    /// the recorded bank (Revision18, Resources/Audio/SfxBank: CC0 recordings edited into 2-4 variants per event, see
+    /// Audio/AUDIO_CREDITS.md) and fall back to the Revision13 procedurally synthesized clips for keys it does not
+    /// cover (UseRecorded = false plays the synthesized set only). Created on first use.
     /// Callers: robot/kaiju attacks, kaiju beam, building destruction (CombatGameManager).
     /// </summary>
     public class CombatFX : MonoBehaviour
     {
         public enum Sfx { Punch, Heavy, Shot, Crash, Crumble, Charge, BeamLoop,
-                          Roar, Boom, Thump, Thruster, Parry, Alarm, Missile, Step, Swing, UI }
+                          Roar, Boom, Thump, Thruster, Parry, Alarm, Missile, Step, Swing, UI,
+                          // Revision18 keys (recorded bank only; silent with the synthesized set, which never had them)
+                          KaijuHurt, Casing, BulletHit, BoostLoop, BoostStop, MinigunStart, MinigunStop, CannonTail, RubbleSmall,
+                          MinigunLoop }
+
+        /// <summary>A recorded clip for a key (first variant) when recorded sound is on, else null (dedicated looping
+        /// sources such as the minigun use it).</summary>
+        public static AudioClip RecordedClip(Sfx s)
+        {
+            var e = Instance.Recorded(s);
+            return e != null ? e.variants[0] : null;
+        }
+
+        /// <summary>Revision18: play the recorded bank (Resources/Audio/SfxBank) where it has a sound; false = the
+        /// Revision13 synthesized set only (VFXLab A/B).</summary>
+        public static bool UseRecorded = true;
+        private SfxBank bank;
+        private readonly int[] lastVariant = new int[64];
 
         private static CombatFX instance;
 
@@ -72,6 +91,10 @@ namespace CowMeat.Combat
                 voices[i] = a;
             }
             clips = SfxSynth.CreateAll();
+            // new keys have no synthesized clip (null = silent unless the recorded bank has them)
+            int keys = System.Enum.GetValues(typeof(Sfx)).Length;
+            if (clips.Length < keys) System.Array.Resize(ref clips, keys);
+            bank = Resources.Load<SfxBank>("Audio/SfxBank");
             uiVoice = new GameObject("VoiceUI").AddComponent<AudioSource>();
             uiVoice.transform.SetParent(transform, false);
             uiVoice.playOnAwake = false;
@@ -144,8 +167,31 @@ namespace CowMeat.Combat
             int id = (int)s;
             if (Time.unscaledTime - fx.lastPlay[id] < 0.05f) return;
             fx.lastPlay[id] = Time.unscaledTime;
+            var clip = fx.Pick(s, ref pitch, ref volume, out _);
+            if (!clip) return;
             fx.uiVoice.pitch = pitch;
-            fx.uiVoice.PlayOneShot(fx.clips[id], Mathf.Clamp01(volume) * fx.masterVolume);
+            fx.uiVoice.PlayOneShot(clip, Mathf.Clamp01(volume) * fx.masterVolume);
+        }
+
+        /// <summary>The recorded bank entry for this key, if recorded sound is on and the bank has it.</summary>
+        private SfxBank.Entry Recorded(Sfx s) => UseRecorded && bank ? bank.Get(s) : null;
+
+        /// <summary>
+        /// Clip for a play: a random recorded variant (never the previous one; pitch = jitter x part of the caller's
+        /// pitch; gain trim) or the synthesized clip. Null = nothing to play for this key.
+        /// </summary>
+        private AudioClip Pick(Sfx s, ref float pitch, ref float volume, out SfxBank.Entry entry)
+        {
+            entry = Recorded(s);
+            int id = (int)s;
+            if (entry == null) return id < clips.Length ? clips[id] : null;
+            var v = entry.variants;
+            int i = v.Length == 1 ? 0 : Random.Range(0, v.Length);
+            if (v.Length > 1 && i == lastVariant[id]) i = (i + 1 + Random.Range(0, v.Length - 1)) % v.Length;
+            lastVariant[id] = i;
+            pitch = Mathf.Lerp(1f, pitch, entry.pitchFollow) * Random.Range(entry.pitchJitter.x, entry.pitchJitter.y);
+            volume *= entry.gain;
+            return v[i];
         }
 
         /// <summary>Starts a looping sound on a dedicated source (e.g. the beam). Returns the source to stop later.</summary>
@@ -163,9 +209,14 @@ namespace CowMeat.Combat
                 a.maxDistance = 1500f;
                 a.dopplerLevel = 0f;
             }
-            a.clip = fx.clips[(int)s];
+            float pitch = 1f;
+            var clip = fx.Pick(s, ref pitch, ref volume, out var e);
+            if (!clip) return a;
+            a.clip = clip;
             a.loop = true;
-            a.volume = volume * fx.masterVolume;
+            a.pitch = e != null ? pitch : 1f;
+            if (e != null) { a.spatialBlend = e.spatialBlend; a.minDistance = e.minDistance; a.maxDistance = e.maxDistance; }
+            a.volume = Mathf.Clamp01(volume) * fx.masterVolume;
             a.Play();
             return a;
         }
@@ -236,17 +287,91 @@ namespace CowMeat.Combat
         {
             int id = (int)s;
             float minGap = s == Sfx.Crash || s == Sfx.Crumble || s == Sfx.Boom || s == Sfx.Thump ? 0.12f
-                         : s == Sfx.Shot || s == Sfx.Step ? 0.05f : s == Sfx.Roar ? 0.4f : 0.03f;
+                         : s == Sfx.Shot || s == Sfx.Step ? 0.05f : s == Sfx.Roar ? 0.4f
+                         : s == Sfx.KaijuHurt ? 0.5f : s == Sfx.RubbleSmall || s == Sfx.Casing ? 0.09f : s == Sfx.BulletHit ? 0.06f : 0.03f;
             if (Time.unscaledTime - lastPlay[id] < minGap) return;
+            var clip = Pick(s, ref pitch, ref volume, out var e);
+            if (!clip) return;
             lastPlay[id] = Time.unscaledTime;
-            var a = voices[nextVoice];
-            nextVoice = (nextVoice + 1) % voices.Length;
+            // Revision14 mix: rubble pile-ups (many buildings at once) get quieter per extra sound instead of louder
+            if (s == Sfx.Crash || s == Sfx.Crumble || s == Sfx.RubbleSmall)
+            {
+                if (Time.unscaledTime - rubbleWindow > 0.5f) { rubbleWindow = Time.unscaledTime; rubbleCount = 0; }
+                rubbleCount++;
+                if (rubbleCount > 2) volume /= Mathf.Sqrt(rubbleCount - 1);
+            }
+            int pr = Priority(s);
+            var a = PickVoice(pr);
+            if (!a) return; // every voice busy with something more important: a minor sound is dropped
+            Configure(a, e);
             a.transform.position = p;
-            a.clip = clips[id];
+            a.clip = clip;
             a.loop = false;
             a.pitch = pitch;
+            a.priority = 128 - pr * 30; // Unity voice priority follows ours (0 = most important)
             a.volume = Mathf.Clamp01(volume) * masterVolume;
             a.Play();
+            voicePriority[System.Array.IndexOf(voices, a)] = pr;
+            // Revision18 layer (e.g. the low boom under a metal crack): a second voice at the same spot, one priority lower
+            if (e != null && e.layer != null && e.layer.Length > 0 && pr > 0)
+            {
+                var b = PickVoice(pr - 1);
+                if (!b) return;
+                Configure(b, e);
+                b.transform.position = p;
+                b.clip = e.layer[Random.Range(0, e.layer.Length)];
+                b.loop = false;
+                b.pitch = pitch * Random.Range(0.96f, 1.04f);
+                b.priority = 128 - (pr - 1) * 30;
+                b.volume = Mathf.Clamp01(volume * e.layerGain) * masterVolume;
+                b.Play();
+                voicePriority[System.Array.IndexOf(voices, b)] = pr - 1;
+            }
+        }
+
+        /// <summary>Per-play 3D settings: the bank entry's curve, else the Revision13 defaults.</summary>
+        private static void Configure(AudioSource a, SfxBank.Entry e)
+        {
+            a.spatialBlend = e != null ? e.spatialBlend : 0.7f;
+            a.minDistance = e != null ? e.minDistance : 120f;
+            a.maxDistance = e != null ? e.maxDistance : 1500f;
+        }
+
+        // ---- Revision14 voice priorities: heavy hits / roars / beam / blasts > crashes > shots / steps / swings
+        private int[] voicePriority;
+        private float rubbleWindow;
+        private int rubbleCount;
+
+        private static int Priority(Sfx s)
+        {
+            switch (s)
+            {
+                case Sfx.Heavy: case Sfx.Boom: case Sfx.Roar: case Sfx.Charge: case Sfx.Parry: case Sfx.Alarm: return 3;
+                case Sfx.Crash: case Sfx.Crumble: case Sfx.Thump: case Sfx.Missile: case Sfx.KaijuHurt: case Sfx.CannonTail: return 2;
+                case Sfx.Punch: case Sfx.Thruster: case Sfx.BoostStop: case Sfx.MinigunStart: case Sfx.MinigunStop: return 1;
+                default: return 0; // Shot, Step, Swing, UI, Casing, BulletHit, RubbleSmall (debris never masks a boss attack)
+            }
+        }
+
+        /// <summary>A free voice; else the round-robin one if it is not more important than this sound; else the least
+        /// important busy voice (never steals from a more important one).</summary>
+        private AudioSource PickVoice(int pr)
+        {
+            if (voicePriority == null || voicePriority.Length != voices.Length) voicePriority = new int[voices.Length];
+            for (int k = 0; k < voices.Length; k++)
+            {
+                int i = (nextVoice + k) % voices.Length;
+                if (!voices[i].isPlaying) { nextVoice = (i + 1) % voices.Length; return voices[i]; }
+            }
+            int best = -1, bestPr = int.MaxValue;
+            for (int k = 0; k < voices.Length; k++)
+            {
+                int i = (nextVoice + k) % voices.Length;
+                if (voicePriority[i] < bestPr) { bestPr = voicePriority[i]; best = i; }
+            }
+            if (best < 0 || bestPr > pr) return null;
+            nextVoice = (best + 1) % voices.Length;
+            return voices[best];
         }
 
         private void CreateParticles()

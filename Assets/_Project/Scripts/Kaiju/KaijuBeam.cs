@@ -137,6 +137,8 @@ namespace CowMeat.Kaiju
         {
             CowMeat.Combat.CombatFX.Flash(mouth, beamColor, 12f, 120f, 0.3f);
             CowMeat.Player.ThirdPersonCamera.Shake(1.2f, 0.3f);
+            // Revision14: the release is a hard blast (the charge is a rising whine) before the beam loop takes over
+            CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.Boom, mouth, 1f, 0.6f);
             loop = CowMeat.Combat.CombatFX.StartLoop(CowMeat.Combat.CombatFX.Sfx.BeamLoop, transform, 0.5f);
         }
 
@@ -288,7 +290,9 @@ namespace CowMeat.Kaiju
                 // big energy flash where it bites: white-hot centre, beam-coloured halo, sparks thrown back
                 KaijuAttackFX.Burst(to - dir * 3f, Color.Lerp(beamColor, Color.white, 0.3f), impactSize * 2.4f, 0.14f, false);
                 KaijuAttackFX.Burst(to - dir * 3f, Color.white, impactSize * 1.1f, 0.09f, false);
-                CowMeat.Combat.CombatFX.Flash(to - dir * 2f, Color.Lerp(beamColor, Color.white, 0.5f), 18f, 110f, 0.05f);
+                // Final polish: 18 / 110 m re-fired every 0.05 s (= always on) blew the street and walls around the titan out
+                // to pure white and drowned the HUD; the white-hot core is the Bursts above, the light only tints the area
+                CowMeat.Combat.CombatFX.Flash(to - dir * 2f, Color.Lerp(beamColor, Color.white, 0.5f), 6f, 60f, 0.05f);
                 CowMeat.Combat.CombatFX.Sparks(to, Color.Lerp(beamColor, Color.white, 0.6f), 22, 80f);
                 var dm = CowMeat.Destruction.DebrisManager.Instance;
                 dm.EmitDust(to - dir * 2f, 9f, 5);
@@ -311,7 +315,7 @@ namespace CowMeat.Kaiju
             {
                 impactLight.enabled = true;
                 impactLight.transform.position = to - dir * 3f;
-                impactLight.intensity = Random.Range(7f, 10f);
+                impactLight.intensity = Random.Range(3f, 4.5f); // final polish: 7-10 saturated the city albedo to white
                 impactLight.color = Color.Lerp(beamColor, Color.white, 0.3f);
             }
             SetMouthGlow(from, 1.8f);
@@ -362,7 +366,7 @@ namespace CowMeat.Kaiju
                 nextImpactFx = Time.time + 0.06f;
                 var dir = (to - from).normalized;
                 CowMeat.Combat.CombatFX.Sparks(to, Color.Lerp(beamColor, Color.white, 0.4f), 12, 45f);
-                CowMeat.Combat.CombatFX.Flash(to - dir * 2f, Color.Lerp(beamColor, Color.white, 0.5f), enhanced ? 16f : 9f, enhanced ? 90f : 60f, 0.05f);
+                CowMeat.Combat.CombatFX.Flash(to - dir * 2f, Color.Lerp(beamColor, Color.white, 0.5f), enhanced ? 6f : 4.5f, enhanced ? 60f : 50f, 0.05f); // final polish: was 16 / 90 (white-out)
                 if (enhanced)
                 {
                     // energy burst where the beam bites: white-hot centre, beam-coloured halo, sparks thrown back
@@ -390,7 +394,7 @@ namespace CowMeat.Kaiju
             {
                 impactLight.enabled = true;
                 impactLight.transform.position = to - (to - from).normalized * 3f;
-                impactLight.intensity = Random.Range(5f, 8f);
+                impactLight.intensity = Random.Range(2.5f, 4f); // final polish: was 5-8
                 impactLight.color = beamColor;
             }
             SetMouthGlow(from, 1.6f); // strong light at the mouth while it fires

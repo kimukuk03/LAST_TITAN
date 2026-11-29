@@ -162,6 +162,41 @@ namespace CowMeat.Kaiju
 
         private static readonly Color Mint = new Color(0.35f, 1f, 0.82f);
 
+        // Revision21b diamond textures: rasterised at the exact screen size they are drawn at (cached per size), instead
+        // of a 64 px texture shrunk ~2:1 by bilinear filtering (that halved the line to ~1.3 px and greyed it out).
+        // White line (tinted per state), a dark rim on both sides, a faint dark inner fill and a centre dot so the
+        // marker keeps its contrast over beams, fog and bright sky.
+        private static readonly System.Collections.Generic.Dictionary<int, Texture2D> diamondCache = new System.Collections.Generic.Dictionary<int, Texture2D>();
+
+        private static Texture2D DiamondTex(int halfPx, bool bold)
+        {
+            halfPx = Mathf.Clamp(halfPx, 6, 80);
+            int key = halfPx * 2 + (bold ? 1 : 0);
+            if (diamondCache.TryGetValue(key, out var t) && t) return t;
+            float line = bold ? 3.4f : 2.6f;                    // bright core, screen px
+            int n = 2 * (halfPx + 4);
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = Mathf.Abs(x + 0.5f - n * 0.5f), dy = Mathf.Abs(y + 0.5f - n * 0.5f);
+                    float d = (dx + dy - (halfPx - line * 0.7f)) * 0.70710678f;   // distance to the line's centre
+                    float core = Mathf.Clamp01(line * 0.5f + 0.5f - Mathf.Abs(d));
+                    float rim = Mathf.Clamp01(line * 0.5f + 1.7f - Mathf.Abs(d)) - core;
+                    float inner = d < 0f ? 0.2f : 0f;                              // dark glass inside the diamond
+                    float dot = Mathf.Clamp01(2.0f - Mathf.Max(dx, dy));          // 2 px centre dot (AA)
+                    float a = Mathf.Clamp01(core + rim * 0.7f + (1f - core - rim) * inner);
+                    a = Mathf.Max(a, dot);
+                    float w = a > 0f ? Mathf.Max(core, dot) / a : 0f;              // white where the line / dot is
+                    px[y * n + x] = new Color(w, w, w, a);
+                }
+            t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point, hideFlags = HideFlags.DontSave, name = "HudDiamond" + key };
+            t.SetPixels32(px);
+            t.Apply(false, true);
+            diamondCache[key] = t;
+            return t;
+        }
+
         /// <summary>
         /// Revision06 marker: hollow mint diamond with a soft glow. Hover: brighter + larger, the edges light up one by
         /// one with the lock progress. Locked: bright with an outer diamond and LOCKED + part name. Disabled: dark red X.
@@ -178,16 +213,20 @@ namespace CowMeat.Kaiju
                 GUI.matrix = mtx;
                 return;
             }
-            float a = cooldown ? 0.4f : AimMode ? 1f : 0.85f;
+            float a = cooldown ? 0.45f : 1f;
             var col = hover || locked ? Color.Lerp(Mint, Color.white, 0.35f) : Mint;
             float half = s * (locked ? 1.35f : hover ? 1.3f : 1f); // centre -> corner
             float side = half * 1.41421f;
+            // Revision21b: an anti-aliased diamond made at its exact screen size and drawn 1:1 on whole pixels
+            var tex = DiamondTex(Mathf.RoundToInt(half), hover || locked);
+            int n = tex.width;
+            var dr = new Rect(Mathf.Round(p.x) - n / 2, Mathf.Round(p.y) - n / 2, n, n);
+            var oc = GUI.color;
+            GUI.color = new Color(col.r, col.g, col.b, a);
+            GUI.DrawTexture(dr, tex);
+            GUI.color = oc;
             GUIUtility.RotateAroundPivot(45f, p);
             var r = new Rect(p.x - side * 0.5f, p.y - side * 0.5f, side, side);
-            // glow, dark contrast line, outline
-            Box(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), new Color(Mint.r, Mint.g, Mint.b, 0.16f * a), 5f);
-            Box(new Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2), new Color(0f, 0f, 0f, 0.35f * a), 1f);
-            Box(r, new Color(col.r, col.g, col.b, a), hover || locked ? 2.5f : 2f);
             if (hover && !locked && LockProgress > 0f)
             {
                 // edges light up in turn: top, right, bottom, left
@@ -255,11 +294,9 @@ namespace CowMeat.Kaiju
 
         private static void Label(Rect r, string text, Color col)
         {
-            if (labelStyle == null) labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold };
-            labelStyle.normal.textColor = new Color(0f, 0f, 0f, 0.7f);
-            GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, labelStyle);
-            labelStyle.normal.textColor = col;
-            GUI.Label(r, text, labelStyle);
+            if (labelStyle == null) labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold, font = HudText.Font, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Overflow, wordWrap = false };
+            labelStyle.fontSize = Mathf.Max(13, Mathf.RoundToInt(15f * GuiScale));
+            HudText.Draw(r, text, labelStyle, col, 0.6f); // R21b: HUD font, whole-pixel placement
         }
 
         public static string Name(KaijuWeakPoints.Part p)

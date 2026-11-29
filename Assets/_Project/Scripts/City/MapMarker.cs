@@ -21,6 +21,14 @@ namespace CowMeat.City
 
         private void OnDrawGizmos()
         {
+            // Scene view only. With the Game view's Gizmos toggle on, the 110 m CombatZone ring showed up as a big orange
+            // circle over the battle. Revision16 fix: the Revision15 test (Camera.current.cameraType) did not hold in the
+            // Game view's gizmo pass; now the marker draws only while a Scene view is the one drawing.
+#if UNITY_EDITOR
+            var sv = UnityEditor.SceneView.currentDrawingSceneView;
+            if (sv == null || Camera.current != sv.camera) return;
+#endif
+
             Gizmos.color = type switch
             {
                 MarkerType.PlayerSpawn => Color.cyan,

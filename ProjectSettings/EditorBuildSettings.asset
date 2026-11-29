@@ -17,4 +17,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Project/Scenes/Test/MechWeaponLab.unity
     guid: ba2505bb5b677574eb1af7e252b2ee58
+  - enabled: 1
+    path: Assets/_Project/Scenes/Test/VFXLab.unity
+    guid: f799ade76ec59aa439c2f1dfef8a1f29
   m_configObjects: {}

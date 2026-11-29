@@ -41,6 +41,15 @@ namespace CowMeat.Combat
             currentHealth = maxHealth;
         }
 
+        /// <summary>
+        /// Test labs only (VFXLab HP slider): sets the current HP directly, clamped to 1..max - no events, never kills
+        /// (a 0 % look is previewed by the effects themselves). Battles never call this.
+        /// </summary>
+        public void SetHealthForTesting(float value)
+        {
+            currentHealth = Mathf.Clamp(value, 1f, maxHealth);
+        }
+
         /// <summary>Optional owner hook that scales incoming damage (e.g. the robot's guard). Null = unchanged.</summary>
         public Func<float, Vector3, float> DamageModifier;
 

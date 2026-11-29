@@ -856,6 +856,12 @@ namespace CowMeat.Destruction
 
             var point = c.contactCount > 0 ? c.GetContact(0).point : body.transform.position;
             float vol = body.Volume;
+            // Revision18: debris landing - heavy pieces a low tumble, small ones a light knock (both rate-limited and
+            // attenuated in pile-ups by CombatFX; low priority, so they never mask a kaiju attack)
+            float loud = Mathf.Clamp01(v / (debrisBreakSpeed * 1.5f));
+            if (!CowMeat.Combat.CombatFX.UseRecorded) { }
+            else if (vol > 80f) CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.Crumble, point, 0.35f + 0.4f * loud, 0.85f);
+            else CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.RubbleSmall, point, 0.3f + 0.5f * loud);
             EmitDust(point, Mathf.Clamp(Mathf.Sqrt(vol) * 0.35f, 1.5f, 6f), Mathf.Clamp((int)(vol / 12f), 3, 10));
             if (vol > 50f) EmitCloud(point, 3f, vol > 100f ? 2 : 1, 3f);
             if (v > debrisBreakSpeed)

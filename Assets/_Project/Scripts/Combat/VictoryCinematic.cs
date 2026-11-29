@@ -59,7 +59,9 @@ namespace CowMeat.Combat
         private KaijuController kaiju;
         private KaijuRig rig;
         private PlayerRobotController robot;
-        private Transform kRoot, thighL, thighR, calfL, calfR, upperL, upperR, spine, head, neck;
+        private Transform kRoot, thighL, thighR, calfL, calfR, upperL, upperR, spine, head, neck, handL, handR;
+        /// <summary>Arm reach of the fallen pose per arm (1 = full); eased by SettleOnStreet so a hand never ends under the street.</summary>
+        private float finalArmsL = 1f, finalArmsR = 1f;
         private AdditiveBone thLB, thRB, caLB, caRB, upLB, upRB, spB, nkB;
         private Transform[] tail;
         private AdditiveBone[] tailB;
@@ -103,6 +105,7 @@ namespace CowMeat.Combat
             thighL = Find(kRoot, "Bip01 L Thigh"); thighR = Find(kRoot, "Bip01 R Thigh");
             calfL = Find(kRoot, "Bip01 L Calf"); calfR = Find(kRoot, "Bip01 R Calf");
             upperL = Find(kRoot, "Bip01 L UpperArm"); upperR = Find(kRoot, "Bip01 R UpperArm");
+            handL = Find(kRoot, "Bip01 L Hand"); handR = Find(kRoot, "Bip01 R Hand"); finalArmsL = finalArmsR = 1f;
             spine = Find(kRoot, "Bip01 Spine1");
             head = rig.head ? rig.head : Find(kRoot, "Bip01 Head");
             thLB = new AdditiveBone(thighL); thRB = new AdditiveBone(thighR);
@@ -327,7 +330,7 @@ namespace CowMeat.Combat
             {
                 // contact: the chest really reaches the street (or the angle limit)
                 float chestY = spine ? spine.position.y : 99f, headY = head ? head.position.y : 99f;
-                if (chestY <= rootStartPos.y + chestClearance || headY <= rootStartPos.y + 2f || angle >= maxFallAngle) Impact();
+                if (chestY <= rootStartPos.y + chestClearance || headY <= rootStartPos.y + 2f || angle >= maxFallAngle) { Impact(); SettleOnStreet(); }
             }
         }
 
@@ -346,8 +349,10 @@ namespace CowMeat.Combat
                     if (chestY <= rootStartPos.y + chestClearance || headY <= rootStartPos.y + 2f) break;
                 }
                 Impact();
+                SettleOnStreet();
             }
             if (snapFinal || impactDone) { turnU = 1f; buckle = 1f; arms = 1f; }
+            float armsL = impactDone ? finalArmsL : arms, armsR = impactDone ? finalArmsR : arms;
             var yawRot = Quaternion.Slerp(rootStartRot, rootTurnedRot, Mathf.SmoothStep(0f, 1f, turnU));
             sink = buckleSink * buckle;
             // pivot at the feet line: the body rotates about the street point just ahead of the feet
@@ -371,8 +376,8 @@ namespace CowMeat.Combat
             if (calfR) calfR.rotation = Quaternion.AngleAxis(15f * buckle + 40f * fall, r) * calfR.rotation;
             // arms: flail for balance, then reach for the street
             float flail = Mathf.Sin(Time.time * 7f) * (1f - fall);
-            if (upperL) upperL.rotation = Quaternion.AngleAxis(-(25f + 20f * flail) * arms, f) * Quaternion.AngleAxis(-(20f + 45f * fall) * arms, r) * upperL.rotation;
-            if (upperR) upperR.rotation = Quaternion.AngleAxis((25f - 20f * flail) * arms, f) * Quaternion.AngleAxis(-(20f + 45f * fall) * arms, r) * upperR.rotation;
+            if (upperL) upperL.rotation = Quaternion.AngleAxis(-(25f + 20f * flail) * armsL, f) * Quaternion.AngleAxis(-(20f + 45f * fall) * armsL, r) * upperL.rotation;
+            if (upperR) upperR.rotation = Quaternion.AngleAxis((25f - 20f * flail) * armsR, f) * Quaternion.AngleAxis(-(20f + 45f * fall) * armsR, r) * upperR.rotation;
             // spine curls forward into the fall
             if (spine) spine.rotation = Quaternion.AngleAxis(12f * fall, r) * spine.rotation;
             // the head comes up off the street as the body goes down (no face-plant propping the chest up)
@@ -392,6 +397,33 @@ namespace CowMeat.Combat
             thLB.Commit(); thRB.Commit(); caLB.Commit(); caRB.Commit(); upLB.Commit(); upRB.Commit(); spB.Commit();
         }
 
+
+        /// <summary>
+        /// Final polish: the topple is integrated per frame and accelerates, so one long frame could carry it far past the
+        /// contact check (measured: 76 deg, head 9 m and the left hand 20 m under the street). Back the tilt off until the
+        /// head and chest rest on the street, then ease the reaching arms in until both hands are above it.
+        /// </summary>
+        private void SettleOnStreet()
+        {
+            float gy = rootStartPos.y;
+            for (int i = 0; i < 60 && angle > 30f; i++)
+            {
+                float hy = head ? head.position.y : 99f, cy = spine ? spine.position.y : 99f;
+                if (hy >= gy + 1f && cy >= gy + chestClearance * 0.5f) break;
+                angle -= 1f;
+                PoseKaiju(1f, 1f, 1f, false);
+            }
+            // only the arm whose hand is under the street is eased in (the other keeps its reach)
+            for (int i = 0; i < 8; i++)
+            {
+                bool lowL = handL && handL.position.y < gy + 0.5f && finalArmsL > 0.2f;
+                bool lowR = handR && handR.position.y < gy + 0.5f && finalArmsR > 0.2f;
+                if (!lowL && !lowR) break;
+                if (lowL) finalArmsL = Mathf.Max(0.2f, finalArmsL - 0.1f);
+                if (lowR) finalArmsR = Mathf.Max(0.2f, finalArmsR - 0.1f);
+                PoseKaiju(1f, 1f, 1f, false);
+            }
+        }
 
         private void Impact()
         {

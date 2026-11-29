@@ -100,6 +100,47 @@ namespace CowMeat.Player
 
         private void Start() => ctrl = GetComponent<PlayerRobotController>();
 
+        // ---- Revision18 engine sound: a recorded rocket-rumble loop while dashing / hovering / Q thrusting (Q louder and
+        // higher, so the two read apart), fading with the thrust; when it cuts out, the thrust-dying sound. The ignition
+        // one-shots stay where they were (CombatGameManager / Q launch). Recorded bank only: silent with the synth set.
+        private AudioSource engine;
+        private float engineLevel, engineWant;
+
+        private void UpdateEngineAudio(bool dashing, bool hovering, bool qThrust, float dt)
+        {
+            var clip = CowMeat.Combat.CombatFX.RecordedClip(CowMeat.Combat.CombatFX.Sfx.BoostLoop);
+            float want = qThrust ? 0.75f : dashing ? 0.55f : hovering ? 0.4f : 0f;
+            if (!clip) want = 0f;
+            if (!engine && clip)
+            {
+                engine = gameObject.AddComponent<AudioSource>();
+                engine.playOnAwake = false;
+                engine.loop = true;
+                engine.spatialBlend = 0.55f;
+                engine.rolloffMode = AudioRolloffMode.Linear;
+                engine.minDistance = 120f;
+                engine.maxDistance = 1400f;
+                engine.dopplerLevel = 0f;
+                engine.priority = 64;
+            }
+            if (!engine) return;
+            float before = engineLevel;
+            engineLevel = Mathf.MoveTowards(engineLevel, want, dt * (want > engineLevel ? 6f : 2.5f));
+            float master = CowMeat.Combat.CombatFX.Instance.masterVolume;
+            if (engineLevel > 0.001f)
+            {
+                if (engine.clip != clip) engine.clip = clip;
+                if (!engine.isPlaying) { engine.time = Random.Range(0f, clip.length * 0.8f); engine.Play(); }
+                engine.volume = engineLevel * master;
+                engine.pitch = Mathf.MoveTowards(engine.pitch, qThrust ? 1.18f : dashing ? 1f : 0.88f, dt * 1.5f);
+            }
+            else if (engine.isPlaying) engine.Stop();
+            // thrust cut: the dying-engine tail, as loud as the engine was
+            if (engineWant > 0f && want <= 0f && before > 0.3f && clip)   // edge: once per cut
+                CowMeat.Combat.CombatFX.Play(CowMeat.Combat.CombatFX.Sfx.BoostStop, transform.position + Vector3.up * 30f, before);
+            engineWant = want;
+        }
+
         private void LateUpdate()
         {
             if (nozzles == null || !ctrl) return;
@@ -113,6 +154,7 @@ namespace CowMeat.Player
             bool hovering = ctrl.IsHovering && alive;
             bool boosting = dashing || hovering || igniting;
             float target = dashing ? 1f : hovering ? 0.85f : igniting ? Mathf.Lerp(0.15f, 0.95f, ign * ign) : ctrl.IsSliding ? 0.35f : 0f;
+            UpdateEngineAudio(dashing, hovering, ctrl.IsBoostPunching && !igniting && alive, dt);
             mintMix = Mathf.MoveTowards(mintMix, igniting ? 0.35f + 0.65f * ign : (ctrl.QLaunchAge < 0.4f ? 0.6f : 0f), dt * 4f);
 
             if (alive && ctrl.QLaunchAge < 0.001f + dt && !launchBlastDone) // Revision11 Q launch: much harder than a Shift ignition

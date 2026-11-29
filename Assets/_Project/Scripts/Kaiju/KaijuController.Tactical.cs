@@ -23,6 +23,52 @@ namespace CowMeat.Kaiju
     /// </summary>
     public partial class KaijuController
     {
+        // ------------------------------------------------------------------ Revision21 tempo
+        // Measured before (56 s, robot placed front / flank / behind / mid / far / fleeing): 24 % of the time in the
+        // post-attack rest (0.9-1.6 s, standing still) and long walks when far. Telegraphs, windups, damage and attack
+        // cooldowns are unchanged; only the dead time between attacks shrinks and the choice reads the situation better.
+        [Header("Revision21 tempo (less standing around)")]
+        public bool r21Tempo = true;
+        [Tooltip("Normal post-attack rest x this. Deliberate openings (whiffed ram / grab, rests of 1.7 s or more) keep their length.")]
+        public float r21RecoverScale = 0.65f;
+        [Tooltip("Rest x this again when the attack connected - the kaiju keeps the pressure on.")]
+        public float r21HitRecoverScale = 0.75f;
+        [Tooltip("Turn speed x this while the robot is more than 60 deg off to the side / behind.")]
+        public float r21TurnBoost = 1.6f;
+        [Tooltip("Walk speed x this while the robot is beyond midRange or running away (pursuit stride).")]
+        public float r21PursuitScale = 1.4f;
+        [Tooltip("After a melee attack that connected: claw / tail / grab scores x this for r21FollowUpWindow s (combo).")]
+        public float r21FollowUpBoost = 1.5f, r21FollowUpWindow = 2.5f;
+        private float followUpUntil = -1f;
+
+        private static bool IsMelee(KaijuState s) =>
+            s == KaijuState.ClawWindup || s == KaijuState.TailWindup || s == KaijuState.GrabWindup || s == KaijuState.SlamWindup;
+
+        /// <summary>Rest multiplier for Recover(min, max): shorter normal rests, shorter still after a hit (+ follow-up window).</summary>
+        private float R21RestFactor(float max)
+        {
+            if (!r21Tempo || max >= 1.7f) return 1f;
+            float k = r21RecoverScale;
+            bool connected = FirstContactTime >= 0f && FirstContactTime >= AttackStartTime;
+            if (connected)
+            {
+                k *= r21HitRecoverScale;
+                if (IsMelee(lastAttack)) followUpUntil = Time.time + r21FollowUpWindow;
+            }
+            return k;
+        }
+
+        /// <summary>During a rest the body stays alive: it turns to the robot and edges in (no attack starts here).</summary>
+        private Vector3 RecoverDrift(float dt)
+        {
+            if (!HasTarget()) return Vector3.zero;
+            var to = Flat(Target.transform.position - transform.position);
+            TurnToward(to, turnSpeed * 0.8f, dt);
+            float dist = to.magnitude, angle = Vector3.Angle(transform.forward, to);
+            if (dist <= stopDistance + 6f || angle > 50f) return Vector3.zero;
+            return transform.forward * walkSpeed * MoveFactor * 0.35f;
+        }
+
         private readonly KaijuState[] recent = { KaijuState.Idle, KaijuState.Idle, KaijuState.Idle };
         private int recentIndex;
         private Vector3 robotVel, lastRobotPos;
@@ -134,17 +180,19 @@ namespace CowMeat.Kaiju
             bool front = angle < 40f, flank = angle > 65f;
             bool arm = !BothArmsOut;
             float armK = AnyArmOut ? 0.6f : 1f;
+            // Revision21: a melee hit just landed -> keep attacking up close (combo); see R21RestFactor
+            float follow = r21Tempo && now < followUpUntil ? r21FollowUpBoost : 1f;
             scored.Clear();
 
             // --- near: melee by where the robot is relative to the body
             // the kaiju's counter after the robot's two hits: answer in melee at once
             bool counter = CowMeat.Combat.MeleeExchange.Instance && CowMeat.Combat.MeleeExchange.Instance.KaijuCounterLeft > 0f;
             if (arm && dist < clawRange && angle < 45f)
-                Score(KaijuState.ClawWindup, 3f * meleeWeight * (front ? 1.4f : 0.7f) * armK * (air ? 0.35f : 1f) * (counter ? 1.8f : 1f));
+                Score(KaijuState.ClawWindup, 3f * meleeWeight * (front ? 1.4f : 0.7f) * armK * (air ? 0.35f : 1f) * (counter ? 1.8f : 1f) * follow);
             if (now >= nextTailTime && dist < tailRange)
-                Score(KaijuState.TailWindup, 3f * meleeWeight * (flank ? 2.2f : angle > 40f ? 1f : 0.3f) * (AnyArmOut ? 1.4f : 1f) * (air ? 0.5f : 1f));
+                Score(KaijuState.TailWindup, 3f * meleeWeight * (flank ? 2.2f : angle > 40f ? 1f : 0.3f) * (AnyArmOut ? 1.4f : 1f) * (air ? 0.5f : 1f) * follow);
             if (arm && now >= nextGrabTime && !locked && !air && dist < grabRange && angle < 35f && robot && robot.CanBeGrabbed)
-                Score(KaijuState.GrabWindup, 3f * meleeWeight * (0.35f + Mathf.Clamp01(closeTime / 2f) * 1.4f) * (AnyArmOut ? 0.5f : 1f));
+                Score(KaijuState.GrabWindup, 3f * meleeWeight * (0.35f + Mathf.Clamp01(closeTime / 2f) * 1.4f) * (AnyArmOut ? 0.5f : 1f) * follow);
             if (!r9Combat && now >= nextSlamTime && !locked && !air && LegsOut < 2 && dist < clawRange * 1.25f)
                 Score(KaijuState.SlamWindup, 3f * meleeWeight * (0.45f + (pressured ? 1.2f : 0f) + (closeTime > 2f ? 0.4f : 0f)));
             if (!r9Combat && now >= nextRoarTime && !locked && dist < roarRange * 0.85f && (closeTime > roarPressureTime || recentDamage > roarCounterDamage))
@@ -155,7 +203,8 @@ namespace CowMeat.Kaiju
             {
                 bool clear = RamPathClear();
                 if (clear || ramBreakWalls > 0)
-                    Score(KaijuState.RamWindup, 3f * ramWeight * (mid ? 1.5f : 0.6f) * (fleeing ? 1.3f : 1f) * (closing ? 0.45f : 1f) * (clear ? 1f : 0.8f));
+                    Score(KaijuState.RamWindup, 3f * ramWeight * (mid ? 1.5f : 0.6f) * (fleeing ? 1.3f : 1f) * (closing ? 0.45f : 1f) * (clear ? 1f : 0.8f)
+                                                * (r21Tempo && !los ? 1.25f : 1f)); // R21: buildings in the way -> go through them
             }
 
             // --- far / fleeing / shooting from range / airborne: beam, throw
@@ -163,15 +212,22 @@ namespace CowMeat.Kaiju
             {
                 // mid range: close the distance (walk / ram) unless the robot runs, shoots from range or flies
                 bool midChase = mid && !fleeing && !ranged && !air;
-                float k = near ? 0.25f : midChase ? 0.18f : mid ? 0.6f : 1.4f;
+                // R21: up close the beam only answers a robot in the air / shooting from range - otherwise step in and claw
+                float k = near ? (r21Tempo ? (air || ranged ? 0.5f : 0f) : 0.25f) : midChase ? 0.18f : mid ? 0.6f : 1.4f;
                 if (fleeing) k *= 2.4f;
                 if (ranged) k *= 1.6f;
                 if (air) k *= airWeight;
                 if (LegsOut > 0) k *= 1.4f; // slow on its legs: keep the robot at bay from here
+                if (r21Tempo)
+                {
+                    if (!los && !near) k *= 0.45f;          // R21: a building blocks the line - the beam would hit the wall
+                    if (closing && !fleeing && !air) k *= 0.5f; // R21: it is coming in anyway - get ready for melee instead
+                }
                 Score(KaijuState.BeamCharge, 3f * beamWeight * k);
             }
             if (arm && now >= nextThrowTime && !locked && dist > throwMinRange && dist < throwMaxRange && angle < 60f && los)
-                Score(KaijuState.ThrowPickup, 2f * (far ? 1f : mid ? (fleeing || ranged || air ? 1f : 0.25f) : 0.3f) * (air ? airWeight * 0.8f : 1f) * (fleeing ? 1.2f : 1f) * (LegsOut > 0 ? 1.3f : 1f));
+                Score(KaijuState.ThrowPickup, 2f * (far ? 1f : mid ? (fleeing || ranged || air ? 1f : 0.25f) : 0.3f) * (air ? airWeight * 0.8f : 1f) * (fleeing ? 1.2f : 1f) * (LegsOut > 0 ? 1.3f : 1f)
+                                                * (r21Tempo && closing ? 0.5f : 1f)); // R21: no wind-up throw at a robot that is closing in
 
             if (scored.Count == 0) { LastDecision = (mid ? "MID: chase" : near ? "NEAR: reposition" : "FAR: chase") + " (no attack fits)"; return false; }
             float total = 0f;
@@ -185,7 +241,7 @@ namespace CowMeat.Kaiju
             }
             var sb = new System.Text.StringBuilder();
             sb.Append(near ? "NEAR" : mid ? "MID" : "FAR").Append(fleeing ? " flee" : closing ? " closing" : "").Append(air ? " air" : "")
-              .Append(pressured ? " pressed" : "").Append(ranged ? " ranged" : "").Append(" | ");
+              .Append(pressured ? " pressed" : "").Append(ranged ? " ranged" : "").Append(los ? "" : " noLOS").Append(follow > 1f ? " combo" : "").Append(" | ");
             foreach (var o in scored) sb.Append(Short(o.state)).Append(' ').Append(o.score.ToString("0.0")).Append("  ");
             sb.Append("-> ").Append(Short(choice));
             LastDecision = sb.ToString();

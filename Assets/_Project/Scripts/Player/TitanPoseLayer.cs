@@ -17,7 +17,7 @@ namespace CowMeat.Player
     ///   Q strike shoulder -> elbow -> wrist unfold in sequence, right arm ends pointing up, left arm swings back.
     ///   boost    damped spring on the robot's local acceleration + speed: arms trail back on ignition, swing forward
     ///            on the stop (mirrored for backward boosts, mild counter-roll sideways). No Rigidbody.
-    /// Priority (higher wins, lower layers fade out): hit / knockback / grab / death  >  Q strike  >  X ultimate and the
+    /// Priority (higher wins, lower layers fade out): hit / knockback / grab / death  >  Q strike  >  the
     /// other dedicated attacks  >  punches / charge punch (clip as authored)  >  missile aim  >  minigun  >  boost
     /// inertia  >  idle.
     /// Legs: stance with the feet a shoulder width apart, hips turned out, soft knees, toes out; feet stay on their
@@ -282,17 +282,16 @@ namespace CowMeat.Player
             bool hasCtrl = ctrl;
             bool knocked = hasCtrl && (ctrl.IsKnockedBack || ctrl.IsGrabbed);
             bool hit = knocked || rig.HitReactionActive;
-            bool qHold = hasCtrl && ctrl.IsBoostPunching && !ctrl.UltimateActive;
-            bool ult = hasCtrl && ctrl.UltimateActive;
+            bool qHold = hasCtrl && ctrl.IsBoostPunching;
             if (strikeT >= 0f)
             {
                 strikeT += dt;
-                if (strikeT > strikeImpact + 0.7f || ult) strikeT = -1f;
+                if (strikeT > strikeImpact + 0.7f) strikeT = -1f;
             }
             bool strike = strikeT >= 0f;
             // Strike pose held through the hit + a short hold, then it fades back out (~0.3 s).
             bool strikeOn = strike && strikeT < strikeImpact + 0.36f;
-            bool attackClip = (rig.AttackClipActive && !strike && !qHold) || ult || (hasCtrl && ctrl.IsCharging);
+            bool attackClip = (rig.AttackClipActive && !strike && !qHold) || (hasCtrl && ctrl.IsCharging);
             bool missile = hasCtrl && ctrl.IsMissileAiming;
             bool fire = hasCtrl && ctrl.IsAiming && !missile;
             bool airborne = rig.IsAirborne;
@@ -342,9 +341,9 @@ namespace CowMeat.Player
             if (dashBodyPose)
             {
                 // Revision09: lean into the boost (ground dash) / the flight direction (air), faded under attacks and hits
-                bool flying = airborne && !hit && !qHold && !strike && !ult;
+                bool flying = airborne && !hit && !qHold && !strike;
                 wAir = Approach(wAir, flying ? 1f : 0f, flying ? 5f : 8f, dt);
-                bool dashLean = (dashing || (hasCtrl && ctrl.IsSliding)) && !hit && !qHold && !ult;
+                bool dashLean = (dashing || (hasCtrl && ctrl.IsSliding)) && !hit && !qHold;
                 wDash = Approach(wDash, dashLean || flying ? 1f : 0f, 6f, dt);
                 float k = wDash * (1f - wAttack);
                 float fz = Mathf.Clamp(localVel.z / Mathf.Max(1f, dashLeanSpeed), -1f, 1f);

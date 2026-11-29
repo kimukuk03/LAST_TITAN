@@ -109,6 +109,26 @@ namespace CowMeat.Kaiju
         private AdditiveBone pelvisAdd;
         private int limpLegSide; // -1 left, +1 right, 0 none
         private float limpWeight, limpPhase;
+        // ---- Revision13 enrage look (phase 2): eyes, mouth embers, heat off the shoulders / back, a lower stance
+        [System.NonSerialized] public float enrage; // 0..1, KaijuController sets it (stays 1 for the rest of the battle)
+        [Header("Enrage look (Revision13)")]
+        public Color enrageColor = new Color(1f, 0.16f, 0.06f);
+        [Tooltip("Eye glow: offsets from the head bone in metres - along the snout, above it, to each side - and size.")]
+        public float eyeAlongSnout = 6.0f, eyeAbove = -1.1f, eyeSide = 2.9f, eyeSize = 2.6f;
+        [Tooltip("Heat / ember particles off the shoulders and back per second at full enrage, and their size (m).")]
+        public float heatRate = 22f, heatSize = 7f;
+        [Tooltip("Skin emission at full enrage (kept low: the hide must not turn red).")]
+        [Range(0f, 0.5f)] public float enrageSkinGlow = 0.1f;
+        [Tooltip("Extra forward lean of the torso / lower head in phase 2 (deg).")]
+        public float enrageLean = 6f, enrageHeadDown = 4f;
+        private float sEnrage;
+        private Transform[] eyeGlow;
+        private Light eyeLight;
+        private ParticleSystem[] heatFx;
+        private ParticleSystem mouthFx;
+        private Transform headBone, spineBone;
+        private static Material enrageAdditive;
+
         [System.NonSerialized] public float kneel;  // 0..1 (down); KaijuController sets it
         private float sKneel;
 
@@ -277,6 +297,7 @@ namespace CowMeat.Kaiju
             if (animator)
             {
                 UpdateAnimator(dt);
+                UpdateEnrageLook(dt);
                 UpdateMaterials();
                 return;
             }
@@ -430,9 +451,9 @@ namespace CowMeat.Kaiju
             var rightHead = Quaternion.AngleAxis(yw, up) * right;
 
             // Beam: torso/neck/head rear back, jaw opens. Flinch leans the torso back.
-            additive[0].Apply(swayRot * Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f + sCrouch * crouchSpine, right));
+            additive[0].Apply(swayRot * Quaternion.AngleAxis(yw * 0.25f, up) * Quaternion.AngleAxis(-sRear * 8f - flinch * 6f + sCrouch * crouchSpine + sEnrage * enrageLean, right));
             additive[1].Apply(Quaternion.AngleAxis(sway * 7f + kick * 7f, swayAxis) * Quaternion.AngleAxis(shake * kick * 7f, up) * Quaternion.AngleAxis(yw * 0.35f, up) * Quaternion.AngleAxis(-sRear * 18f + pw * 0.4f - sCrouch * crouchNeckUp, rightNeck));
-            additive[2].Apply(Quaternion.AngleAxis(sway * 5f + kick * 6f, swayAxis) * Quaternion.AngleAxis(shake * kick * 12f, up) * Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f - sCrouch * crouchHeadUp, rightHead));
+            additive[2].Apply(Quaternion.AngleAxis(sway * 5f + kick * 6f, swayAxis) * Quaternion.AngleAxis(shake * kick * 12f, up) * Quaternion.AngleAxis(yw * 0.4f, up) * Quaternion.AngleAxis(-sRear * 10f + flinch * 6f + pw * 0.6f - sCrouch * crouchHeadUp - sEnrage * enrageHeadDown, rightHead));
             additive[3].Apply(Quaternion.AngleAxis(sJaw * 28f, right));
             // Tail: coil to the side during the tail windup, raised during the swing (attack2 does the sweep itself).
             for (int i = 4; i < additive.Length; i++)
@@ -563,19 +584,157 @@ namespace CowMeat.Kaiju
             animator.SetTrigger(id);
         }
 
+        /// <summary>Revision13 phase-2 look: glowing eyes + light, embers at the mouth, heat off shoulders / back.</summary>
+        private void UpdateEnrageLook(float dt)
+        {
+            bool gone = dead || (ctrl && ctrl.State == KaijuState.Dead);
+            sEnrage = Mathf.MoveTowards(sEnrage, gone ? 0f : Mathf.Clamp01(enrage), dt * (gone ? 0.6f : 1.5f));
+            if (sEnrage <= 0.001f && eyeGlow == null) return;
+            if (eyeGlow == null) BuildEnrageLook();
+            if (eyeGlow == null) return;
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 7f);
+            foreach (var e in eyeGlow)
+            {
+                if (!e) continue;
+                e.gameObject.SetActive(sEnrage > 0.01f);
+                e.localScale = Vector3.one * (eyeSize * sEnrage * pulse / Mathf.Max(1e-4f, e.parent ? e.parent.lossyScale.x : 1f));
+            }
+            if (eyeLight)
+            {
+                eyeLight.enabled = sEnrage > 0.01f;
+                eyeLight.intensity = 3.5f * sEnrage * pulse;
+            }
+            if (heatFx != null) foreach (var h in heatFx) SetRate(h, heatRate * sEnrage);
+            SetRate(mouthFx, heatRate * 0.55f * sEnrage);
+        }
+
+        private static void SetRate(ParticleSystem ps, float rate)
+        {
+            if (!ps) return;
+            var em = ps.emission;
+            em.rateOverTime = rate;
+        }
+
+        private void BuildEnrageLook()
+        {
+            headBone = FindBone("Bip01 Head");
+            spineBone = FindBone("Bip01 Spine2");
+            if (!spineBone) spineBone = torso;
+            if (!headBone) return;
+            if (!enrageAdditive)
+            {
+                var sh = Shader.Find("Legacy Shaders/Particles/Additive");
+                if (!sh) sh = Shader.Find("Sprites/Default");
+                enrageAdditive = new Material(sh) { name = "KaijuEnrageAdditive" };
+                enrageAdditive.mainTexture = CowMeat.Destruction.DebrisManager.CreateSoftTexture(64);
+                if (enrageAdditive.HasProperty("_TintColor")) enrageAdditive.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            }
+            // eyes: the lizard head bone's -X runs out along the snout, +Y points under the jaw (see KaijuController.OrbPoint)
+            var dir = -headBone.right;
+            var up = -headBone.up;
+            var side = headBone.forward;
+            eyeGlow = new Transform[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                q.name = "EnrageEye" + i;
+                Destroy(q.GetComponent<Collider>());
+                var r = q.GetComponent<Renderer>();
+                var m = new Material(enrageAdditive);
+                if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", new Color(1f, 0.25f, 0.12f, 1f));
+                r.sharedMaterial = m;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                q.AddComponent<EnrageBillboard>();
+                q.transform.position = headBone.position + dir * eyeAlongSnout + up * eyeAbove + side * (i == 0 ? eyeSide : -eyeSide);
+                q.transform.SetParent(headBone, true);
+                q.layer = gameObject.layer;
+                q.SetActive(false);
+                eyeGlow[i] = q.transform;
+            }
+            var lg = new GameObject("EnrageEyeLight");
+            lg.transform.position = headBone.position + dir * (eyeAlongSnout + 2f) + up * eyeAbove;
+            lg.transform.SetParent(headBone, true);
+            eyeLight = lg.AddComponent<Light>();
+            eyeLight.type = LightType.Point;
+            eyeLight.color = enrageColor;
+            eyeLight.range = 28f;
+            eyeLight.shadows = LightShadows.None;
+            eyeLight.enabled = false;
+            // heat off the back surface and both shoulders (outside the hide - emitters inside the body were hidden)
+            var back = -transform.forward;
+            var clL = FindBone("Bip01 L Clavicle");
+            var clR = FindBone("Bip01 R Clavicle");
+            heatFx = new[]
+            {
+                // measured: the hide over the back is ~12 m above the Spine2 bone, the shoulders ~7 m above the clavicles
+                MakeEnrageFx("EnrageHeatBack", spineBone, spineBone.position + Vector3.up * 14f + back * 3f, 4f, heatSize, new Vector2(5f, 11f), 1.5f),
+                MakeEnrageFx("EnrageHeatShoulderL", clL ? clL : spineBone, (clL ? clL.position : spineBone.position) + Vector3.up * 9f + (clL ? (clL.position - spineBone.position).normalized * 3f : Vector3.zero), 3f, heatSize * 0.85f, new Vector2(4f, 9f), 1.3f),
+                MakeEnrageFx("EnrageHeatShoulderR", clR ? clR : spineBone, (clR ? clR.position : spineBone.position) + Vector3.up * 9f + (clR ? (clR.position - spineBone.position).normalized * 3f : Vector3.zero), 3f, heatSize * 0.85f, new Vector2(4f, 9f), 1.3f),
+            };
+            // faint red energy at the jaws, in front of the snout (the rig's Mouth marker sits off to the side)
+            mouthFx = MakeEnrageFx("EnrageMouth", headBone, headBone.position + dir * (eyeAlongSnout + 3f) - up * 2.5f, 2.2f, heatSize * 0.5f, new Vector2(1f, 4f), 0.7f);
+        }
+
+        private ParticleSystem MakeEnrageFx(string name, Transform parent, Vector3 world, float radius, float size, Vector2 speed, float life)
+        {
+            var go = new GameObject(name);
+            go.transform.position = world;
+            go.transform.SetParent(parent, true);
+            go.layer = gameObject.layer;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 300;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.6f, life);
+            main.startSize = new ParticleSystem.MinMaxCurve(size * 0.5f, size);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(speed.x, speed.y);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.45f, 0.18f, 1f), new Color(1f, 0.2f, 0.06f, 1f));
+            main.gravityModifier = -0.15f; // heat rises
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy; // parented (world-kept) to scaled bones: localScale is tiny
+            var em = ps.emission;
+            em.rateOverTime = 0f;
+            var sh = ps.shape;
+            sh.shapeType = ParticleSystemShapeType.Sphere;
+            sh.radius = radius;
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.55f, 0.25f), 0f), new GradientColorKey(new Color(0.6f, 0.08f, 0.04f), 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.15f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var sz = ps.sizeOverLifetime;
+            sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 1.4f));
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = enrageAdditive;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            ps.Play();
+            return ps;
+        }
+
         private void UpdateMaterials()
         {
             if (skinInst)
             {
                 var e = new Color(1f, 0.08f, 0.02f) * (sRed * 0.9f) + Color.white * (hitFlash * 0.35f);
+                // Revision13: a faint red heat under the hide in phase 2 (never a red repaint)
+                if (sEnrage > 0.001f) e += enrageColor * (enrageSkinGlow * sEnrage * (0.7f + 0.3f * Mathf.Sin(Time.time * 5f)));
                 skinInst.SetColor(EmissionId, e);
             }
-            if (clawInst) clawInst.SetColor(EmissionId, new Color(1f, 0.1f, 0.05f) * (sRed * 4f + hitFlash * 0.5f));
+            if (clawInst) clawInst.SetColor(EmissionId, new Color(1f, 0.1f, 0.05f) * (sRed * 4f + hitFlash * 0.5f + sEnrage * 0.8f));
             if (spineInst)
             {
                 float g = Mathf.Lerp(idleSpineGlow, maxSpineGlow, sGlow) * (dead ? deadFade * deadFade : 1f);
-                spineInst.SetColor(EmissionId, spineGlowColor * g);
+                // phase 2: the spine plates smoulder red (the beam charge still drives them brighter)
+                var sc = Color.Lerp(spineGlowColor, enrageColor, sEnrage * (1f - sGlow * 0.6f));
+                g = Mathf.Max(g, Mathf.Lerp(idleSpineGlow, maxSpineGlow, 0.3f) * sEnrage * (0.8f + 0.2f * Mathf.Sin(Time.time * 3f)));
+                spineInst.SetColor(EmissionId, sc * g);
             }
         }
     }
 }
+

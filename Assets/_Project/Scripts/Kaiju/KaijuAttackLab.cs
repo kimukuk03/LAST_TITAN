@@ -79,6 +79,7 @@ namespace CowMeat.Kaiju
 
         private void Start()
         {
+            KaijuAttackFX.LabRangeRings = true; // Revision15: attack-reach rings are a lab aid only
             kaiju = FindObjectOfType<KaijuController>();
             robot = FindObjectOfType<PlayerRobotController>();
             kh = kaiju ? kaiju.GetComponent<Health>() : null;
@@ -102,6 +103,7 @@ namespace CowMeat.Kaiju
 
         private void OnDestroy()
         {
+            KaijuAttackFX.LabRangeRings = false;
             // never leak the lab's hooks into a battle scene loaded afterwards
             ThirdPersonCamera.ExternalCursorFree = null;
             KaijuController.DebugVolume = null;

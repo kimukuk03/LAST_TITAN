@@ -11,7 +11,8 @@ namespace CowMeat.Player
     ///  Q  Booster Uppercut: costs gauge, ignition windup, straight thrust (auto-aims at the kaiju inside a cone), rising
     ///     uppercut that throws the kaiju's head / upper body back and staggers it. Buildings on the path are broken
     ///     through (wall panels / destructible pieces in the robot's cross-section are knocked out; the robot only keeps
-    ///     going where the space really opened - anything left still blocks it). X (ultimate) keeps the old wall stop.
+    ///     going where the space really opened - anything left still blocks it). (The X ultimate was removed in Revision16;
+    ///     Q still uses the strike motion it shared - PlayerRobotRig.ContactStrike.)
     ///  F  Missiles: hold = aim mode (robot plants, camera holds, cursor picks a weak-point marker, LOCKED after a short
     ///     hover), release = 2 missiles at the locked part (body if none).
     ///  F  Missiles: missileCount homing missiles from the shoulders (RobotMissiles pool).
@@ -100,26 +101,11 @@ namespace CowMeat.Player
         public float chargeBuildingDamage = 420f, chargeBuildingRadius = 9f;
         public float chargeWindup = 0.12f;
 
-        [Header("Ultimate (X)")]
-        public float ultimateMax = 100f;
-        [Tooltip("Gauge per point of damage the robot deals to the kaiju (~1250 damage for a full gauge).")]
-        public float ultimatePerDamage = 0.08f;
-        public float ultimateWindup = 0.6f, ultimateSpeed = 190f, ultimateDuration = 0.6f;
-        public float ultimateDamage = 600f, ultimateStun = 1.4f, ultimatePush = 70f;
-        public float ultimateBuildingDamage = 800f, ultimateBuildingRadius = 10f;
-
-        [Header("Debug")]
-        [Tooltip("Debug mode (testing only, keep OFF): the ultimate gauge stays full, so X can be used again as soon as the " +
-                 "previous ultimate ends. Also toggled in play with F9; the HUD shows DEBUG while it is on.")]
-        public bool debugInfiniteUltimate = false;
-        public bool DebugInfiniteUltimate => debugInfiniteUltimate;
-        private bool debugUltimatePrev;
-
         [Header("Missile aim (F hold)")]
         [Tooltip("Hover a weak-point marker this long while F is held to lock it.")]
         public float missileLockTime = 0.3f;
-        [Tooltip("Melee one-blow wall break radius (m): jab / finisher / charge punch (full charge) / uppercut / ultimate.")]
-        public float jabBreakRadius = 3.5f, finisherBreakRadius = 5f, chargeBreakRadius = 8f, uppercutBreakRadius = 7f, ultimateBreakRadius = 11f;
+        [Tooltip("Melee one-blow wall break radius (m): jab / finisher / charge punch (full charge) / uppercut.")]
+        public float jabBreakRadius = 3.5f, finisherBreakRadius = 5f, chargeBreakRadius = 8f, uppercutBreakRadius = 7f;
 
         [Header("Missiles (F)")]
         [Tooltip("Missiles per salvo, split evenly over the locked weak points.")]
@@ -150,8 +136,8 @@ namespace CowMeat.Player
         private Vector3 punchDir;
         private bool punchHit;
         private float missileCooldownTimer;
-        private bool charging, ultimateActive, chargeFired;
-        private float lmbHeld, chargeLevel, chargeWindupTimer, ultimate;
+        private bool charging, chargeFired;
+        private float lmbHeld, chargeLevel, chargeWindupTimer;
         private bool chargeFullFlashed;
         private GameObject chargeGlow;
         private Light chargeLight;
@@ -166,19 +152,18 @@ namespace CowMeat.Player
         public float MissileCooldownLeft => Mathf.Max(0f, missileCooldownTimer);
         public bool IsCharging => charging;
         public float ChargeLevel01 => chargeLevel;
-        public float Ultimate01 => Mathf.Clamp01(ultimate / Mathf.Max(1f, ultimateMax));
-        public bool UltimateReady => ultimate >= ultimateMax;
-        public bool UltimateActive => ultimateActive && punchPhase != PunchPhase.None;
 
-        /// <summary>Damage the robot dealt to the kaiju (all attacks report it): fills the ultimate gauge.</summary>
-        public void GainUltimate(float damage)
-        {
-            if (dead || ultimateActive) return;
-            ultimate = Mathf.Min(ultimateMax, ultimate + damage * ultimatePerDamage);
-        }
+        // ---------------- Q HUD (Revision16): the same conditions StartBoostPunch checks ----------------
+        /// <summary>Q cooldown progress 0 (just used) .. 1 (recharged): the HUD gauge fills left to right.</summary>
+        public float QCharge01 => 1f - BoostPunchCooldown01;
+        /// <summary>Cooldown over but not enough BOOST to start Q.</summary>
+        public bool QLowBoost => punchCooldownTimer <= 0f && (boostLocked || Boost < boostPunchCost);
+        /// <summary>Q would start right now if pressed (same test as UpdateSkills, plus the general action blockers).</summary>
+        public bool QReady => punchPhase == PunchPhase.None && punchCooldownTimer <= 0f && !boostLocked && Boost >= boostPunchCost
+                              && !charging && !missileAimActive && !ExchangeStunned && !knockedBack && !grabbed && !dead;
 
         // Automation seam (smoke tests): OR-ed with the keyboard, never serialized.
-        [System.NonSerialized] public bool simPunch, simMissile, simUltimate; // one-shot presses, cleared when read
+        [System.NonSerialized] public bool simPunch, simMissile; // one-shot presses, cleared when read
         [System.NonSerialized] public bool simMeleeHeld;
         /// <summary>Automation seam: F held (aim mode) and an optional part chosen without the mouse.</summary>
         [System.NonSerialized] public bool simMissileHeld;
@@ -188,7 +173,7 @@ namespace CowMeat.Player
         private float qHoldTime;
         private Quaternion lastCamYaw = Quaternion.identity;
         /// <summary>Q thrust held (BOOST drains per second).</summary>
-        public bool IsUppercutHolding => punchPhase == PunchPhase.Charge && !ultimateActive;
+        public bool IsUppercutHolding => punchPhase == PunchPhase.Charge;
         [System.NonSerialized] public CowMeat.Kaiju.KaijuWeakPoints.Part? simMissilePart;
 
         /// <summary>F held: missile aim mode (camera holds still, cursor free for picking a marker).</summary>
@@ -221,11 +206,7 @@ namespace CowMeat.Player
             qHeld = Input.GetKey(KeyCode.Q) || simPunchHeld || (simPunch && punchPhase == PunchPhase.None);
             lastCamYaw = camYaw;
             bool missilePressed = simMissile;
-            bool ultimatePressed = (Input.GetKeyDown(KeyCode.X) || simUltimate) && !ExchangeStunned;
-            simPunch = simMissile = simUltimate = false;
-            if (Input.GetKeyDown(KeyCode.F9)) debugInfiniteUltimate = !debugInfiniteUltimate;
-            if (debugUltimatePrev && !debugInfiniteUltimate) ultimate = 0f; // leaving debug mode: no free gauge carried over
-            debugUltimatePrev = debugInfiniteUltimate;
+            simPunch = simMissile = false;
 
             // Battle over (victory / defeat screen): everything in progress ends, nothing new starts.
             if (CombatGameManager.BattleOver)
@@ -237,17 +218,13 @@ namespace CowMeat.Player
             // --- Charge punch (LMB hold, standing) ---
             UpdateCharge(dt, mouseActive);
 
-            // --- Ultimate (X) ---
-            if (DebugInfiniteUltimate) ultimate = ultimateMax; // debug mode: always ready (F9 / inspector)
-            if (ultimatePressed && UltimateReady && punchPhase == PunchPhase.None && !charging) StartUltimate(camYaw);
-
             // --- Booster punch ---
             if (punchPressed && punchPhase == PunchPhase.None && punchCooldownTimer <= 0f && !boostLocked && Boost >= boostPunchCost && !charging && !missileAimActive)
                 StartBoostPunch(camYaw);
             if (BoostPunchActive) UpdateBoostPunch(dt);
 
             // --- Missiles ---
-            if (missilePressed && missileCooldownTimer <= 0f && !UltimateActive) FireMissiles(camYaw, new List<CowMeat.Kaiju.KaijuWeakPoints.Part> { CowMeat.Kaiju.KaijuWeakPoints.Part.Body }); // automation one-shot
+            if (missilePressed && missileCooldownTimer <= 0f) FireMissiles(camYaw, new List<CowMeat.Kaiju.KaijuWeakPoints.Part> { CowMeat.Kaiju.KaijuWeakPoints.Part.Body }); // automation one-shot
             if (rapidMissiles)
             {
                 UpdateMissileAmmo(dt);
@@ -262,7 +239,6 @@ namespace CowMeat.Player
             if (qIgniting) { qIgniting = false; if (punchCooldownTimer > qIgnitionCancelCooldown) punchCooldownTimer = qIgnitionCancelCooldown; }
             if (punchPhase != PunchPhase.None) punchPhase = PunchPhase.None;
             qContactStriking = false;
-            ultimateActive = false;
             CancelCharge();
             EndMissileAim();
         }
@@ -377,7 +353,6 @@ namespace CowMeat.Player
             {
                 var point = c.ClosestPoint(center);
                 target.ApplyDamage(damage, point);
-                GainUltimate(damage);
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
                 if (kc)
                 {
@@ -423,33 +398,19 @@ namespace CowMeat.Player
             chargeLevel = 0f;
         }
 
-        // ================================================================== ultimate (reuses the booster punch charge)
-
-        private void StartUltimate(Quaternion camYaw)
-        {
-            ultimate = 0f; // spent even on a miss
-            ultimateActive = true;
-            StartBoostPunchCore(camYaw);
-            punchTimer = ultimateWindup;
-            if (rig) rig.Punch(0, ultimateWindup + ultimateDuration * 0.35f);
-            CombatFX.Play(CombatFX.Sfx.Charge, transform.position + Vector3.up * 35f, 1f, 0.8f);
-            ThirdPersonCamera.Shake(1f, 0.4f);
-        }
-
         // ================================================================== booster punch
 
-        private float PunchWindup => ultimateActive ? ultimateWindup : boostPunchWindup;
-        private float PunchDuration => ultimateActive ? ultimateDuration : boostPunchDuration;
-        private float PunchSpeed => ultimateActive ? ultimateSpeed : boostPunchSpeed;
-        private float PunchDamage => ultimateActive ? ultimateDamage : boostPunchDamage;
-        private float PunchStun => ultimateActive ? ultimateStun : boostPunchStun;
-        private float PunchPush => ultimateActive ? ultimatePush : boostPunchPush;
-        private float PunchBuildingDamage => ultimateActive ? ultimateBuildingDamage : boostPunchBuildingDamage;
-        private float PunchBuildingRadius => ultimateActive ? ultimateBuildingRadius : boostPunchBuildingRadius;
+        private float PunchWindup => boostPunchWindup;
+        private float PunchDuration => boostPunchDuration;
+        private float PunchSpeed => boostPunchSpeed;
+        private float PunchDamage => boostPunchDamage;
+        private float PunchStun => boostPunchStun;
+        private float PunchPush => boostPunchPush;
+        private float PunchBuildingDamage => boostPunchBuildingDamage;
+        private float PunchBuildingRadius => boostPunchBuildingRadius;
 
         private void StartBoostPunch(Quaternion camYaw)
         {
-            ultimateActive = false;
             boostIdleTimer = 0f; // regeneration waits like after any boost use (the hold drains per second, no upfront cost)
             qHoldTime = 0f;
             punchCooldownTimer = boostPunchCooldown;
@@ -532,7 +493,10 @@ namespace CowMeat.Player
             foreach (var n in BoosterNozzles())
             {
                 CombatFX.Charge(n, Color.Lerp(mint, Color.white, 0.3f + 0.5f * u), 0.35f + 0.65f * u);
-                if (u > 0.35f) CombatFX.Sparks(n - transform.forward * 2f, Color.Lerp(mint, Color.white, u), Mathf.RoundToInt(2 + 6 * u), 18f + 30f * u);
+                // Revision14: the pressure reads from the battle camera - a growing mint glow + more sparks at the nozzles
+                CombatFX.Flash(n - transform.forward * 2f, Color.Lerp(mint, Color.white, 0.4f * u), 2f + 7f * u * u, 18f + 22f * u, 0.07f);
+                CowMeat.Kaiju.KaijuAttackFX.Burst(n - transform.forward * 2.5f, Color.Lerp(mint, Color.white, 0.3f + 0.4f * u), 4f + 9f * u, 0.06f, false);
+                if (u > 0.25f) CombatFX.Sparks(n - transform.forward * 2f, Color.Lerp(mint, Color.white, u), Mathf.RoundToInt(4 + 12 * u), 20f + 35f * u);
             }
             if (cc && cc.isGrounded)
                 DebrisManager.Instance.EmitDust(transform.position - transform.forward * 10f + Vector3.up * 1.5f, 8f + 14f * u, u > 0.5f ? 2 : 1);
@@ -579,6 +543,7 @@ namespace CowMeat.Player
             CombatFX.Play(CombatFX.Sfx.Boom, transform.position + Vector3.up * 30f, 0.8f, 1.35f);
             CombatFX.Play(CombatFX.Sfx.Shot, transform.position + Vector3.up * 35f, 1f, 0.5f);
             ThirdPersonCamera.Shake(1.8f, 0.3f);
+            BgmDirector.Duck(0.68f, 0.1f); // Revision14
             punchSpeedNow = PunchSpeed * 0.6f; // leaves the blocks hard
         }
 
@@ -588,7 +553,7 @@ namespace CowMeat.Player
             switch (punchPhase)
             {
                 case PunchPhase.Windup:
-                    if (qIgniting && !ultimateActive)
+                    if (qIgniting)
                     {
                         // Revision11 ignition: Q released / gauge gone -> safe cancel (no strike, nothing spent)
                         if (!qHeld || boostLocked || Boost <= 0f) { CancelQIgnition(); break; }
@@ -597,18 +562,12 @@ namespace CowMeat.Player
                     }
                     if (punchTimer <= 0f)
                     {
-                        if (qIgniting && !ultimateActive) LaunchFromIgnition();
+                        if (qIgniting) LaunchFromIgnition();
                         punchPhase = PunchPhase.Charge;
                         punchTimer = PunchDuration;
                     }
                     break;
                 case PunchPhase.Charge:
-                    if (ultimateActive)
-                    {
-                        if (!punchHit) BoostPunchHitCheck();
-                        if (punchPhase == PunchPhase.Charge && punchTimer <= 0f) EndBoostPunchCharge(false);
-                        break;
-                    }
                     // Q held: keep thrusting (BOOST drains in UpdateBoostGauge), steer toward the view, plough through
                     // buildings; release / empty gauge / time cap -> uppercut.
                     qHoldTime += dt;
@@ -640,7 +599,7 @@ namespace CowMeat.Player
                     }
                     break;
                 case PunchPhase.Recovery:
-                    if (punchTimer <= 0f) { punchPhase = PunchPhase.None; ultimateActive = false; }
+                    if (punchTimer <= 0f) punchPhase = PunchPhase.None;
                     break;
             }
         }
@@ -677,75 +636,32 @@ namespace CowMeat.Player
                 if (!HitSet.Add(target)) continue;
                 var point = c.ClosestPoint(center);
                 target.ApplyDamage(PunchDamage, point);
-                GainUltimate(PunchDamage);
                 var kc = c.GetComponentInParent<CowMeat.Kaiju.KaijuController>();
                 // Uppercut: head and upper body thrown back (negative head-down = reared up), short stagger.
-                if (kc) { if (ultimateActive) kc.Stun(PunchStun, punchDir, PunchPush); else kc.Stun(PunchStun, punchDir, PunchPush, -1.2f, false); }
+                if (kc) kc.Stun(PunchStun, punchDir, PunchPush, -1.2f, false);
                 // Revision09: strong blows show a big body reaction (their own stun stays; not counted in the 2-hit exchange)
-                if (kc && MeleeExchange.Instance) kc.MeleeReaction(punchDir, point, ultimateActive ? 2.2f : 2f, false, 0f);
-                if (!ultimateActive) CombatFX.Sparks(point + Vector3.up * 4f, new Color(1f, 0.85f, 0.5f), 24, 60f);
-                if (ultimateActive) UltimateBlast(point);
+                if (kc && MeleeExchange.Instance) kc.MeleeReaction(punchDir, point, 2f, false, 0f);
+                CombatFX.Sparks(point + Vector3.up * 4f, new Color(1f, 0.85f, 0.5f), 24, 60f);
                 CombatFX.Hit(point, new Color(1f, 0.6f, 0.2f), 2.6f, CombatFX.Sfx.Heavy);
                 CombatFX.Flash(point, new Color(1f, 0.75f, 0.4f), 10f, 70f, 0.12f);
                 CombatFX.Sparks(point, new Color(1f, 0.8f, 0.45f), 30, 45f);
                 DebrisManager.Instance.EmitDust(point, 6f, 8);
                 CombatFX.HitStop(0.1f);
                 ThirdPersonCamera.Shake(3f, 0.35f);
+                BgmDirector.Duck(0.6f, 0.15f); // Revision14: the blow lands over the music
                 EndBoostPunchCharge(true);
                 return;
             }
         }
 
-        /// <summary>The charge ran into something solid (CharacterController side contact): stop there, blast a building.</summary>
+        /// <summary>The charge ran into something solid (CharacterController side contact).</summary>
         private void BoostPunchWall()
         {
             if (punchPhase != PunchPhase.Charge && punchPhase != PunchPhase.Strike) return;
             // Q held and something stops the thrust (kaiju body, a wall that did not open): no uppercut - the thrust keeps
             // pushing and BreakThroughAhead keeps breaking the wall in front every frame; release Q to strike.
-            if (!ultimateActive)
-            {
-                if (punchPhase == PunchPhase.Charge) punchSpeedNow = Mathf.Min(punchSpeedNow, PunchSpeed * 0.5f);
-                return;
-            }
-            var target = sideHitCollider.GetComponentInParent<IDamageable>();
-            bool building = target != null && !(target is Health);
-            var p = sideHitPoint + Vector3.up * Mathf.Max(0f, boostPunchHeight - (sideHitPoint.y - transform.position.y)) * 0.5f;
-            if (building)
-            {
-                using (Building.Local(PunchBuildingRadius + 4f, ultimateActive ? ultimateBreakRadius : uppercutBreakRadius, punchDir))
-                    DestructionUtility.Explode(p, PunchBuildingRadius, PunchBuildingDamage, 14f, CombatLayers.WorldMask, null, false, punchDir * 18f + Vector3.up * 4f);
-                if (ultimateActive) UltimateBlast(p);
-                var dm = DebrisManager.Instance;
-                dm.EmitDust(p, 8f, 14);
-                dm.EmitChips(p, Vector3.one * 5f, 16);
-                dm.EmitChunks(new Bounds(p, Vector3.one * 8f), -punchDir * 6f, 8f, 8);
-                CombatFX.Play(CombatFX.Sfx.Crash, p, 1f, 0.9f);
-            }
-            CombatFX.Hit(sideHitPoint, new Color(1f, 0.7f, 0.4f), 1.8f, CombatFX.Sfx.Heavy);
-            ThirdPersonCamera.Shake(2.2f, 0.3f);
-            EndBoostPunchCharge(true);
-        }
-
-        /// <summary>Ultimate impact: big explosion, dust / debris ring, long hit-stop, heavy shake.</summary>
-        private void UltimateBlast(Vector3 p)
-        {
-            var c = new Color(1f, 0.7f, 0.35f);
-            CombatFX.Hit(p, c, 4f, CombatFX.Sfx.Heavy);
-            CombatFX.Flash(p, new Color(1f, 0.85f, 0.6f), 16f, 120f, 0.25f);
-            CombatFX.Sparks(p, c, 60, 70f);
-            CombatFX.Play(CombatFX.Sfx.Crash, p, 1f, 0.7f);
-            CombatFX.Play(CombatFX.Sfx.Boom, p, 1f, 0.8f);
-            var dm = DebrisManager.Instance;
-            dm.EmitCloud(p, 14f, 10, 16f);
-            dm.EmitChunks(new Bounds(p, Vector3.one * 16f), Vector3.up * 10f, 14f, 16);
-            var ground = new Vector3(p.x, transform.position.y, p.z);
-            CowMeat.Kaiju.KaijuShockwave.Spawn(null, ground, new CowMeat.Kaiju.KaijuShockwave.Settings
-            {
-                startRadius = 6f, maxRadius = 90f, speed = 110f, color = new Color(1f, 0.75f, 0.4f, 0.9f),
-                lineWidth = 5f, lineHeight = 2f, dust = true,
-            });
-            CombatFX.HitStop(0.16f);
-            ThirdPersonCamera.Shake(4f, 0.5f);
+            // (The wall-stop blast below this used to serve the X ultimate only; removed with it in Revision16.)
+            if (punchPhase == PunchPhase.Charge) punchSpeedNow = Mathf.Min(punchSpeedNow, PunchSpeed * 0.5f);
         }
 
         private void EndBoostPunchCharge(bool impact)
@@ -886,7 +802,7 @@ namespace CowMeat.Player
 
         private void UpdateMissileAim(float dt, bool held, Quaternion camYaw)
         {
-            bool canStart = missileCooldownTimer <= 0f && !UltimateActive && !BoostPunchActive && !charging && !knockedBack && !grabbed && !dead;
+            bool canStart = missileCooldownTimer <= 0f && !BoostPunchActive && !charging && !knockedBack && !grabbed && !dead;
             if (!missileAimActive)
             {
                 if (held && !missileHeldPrev && canStart) BeginMissileAim();
@@ -987,7 +903,7 @@ namespace CowMeat.Player
         {
             var kH = Health.Find(Team.Kaiju);
             var w = kH ? kH.GetComponent<CowMeat.Kaiju.KaijuWeakPoints>() : null;
-            bool canStart = MissileAmmo > 0 && !UltimateActive && !BoostPunchActive && !charging && !knockedBack && !grabbed && !dead;
+            bool canStart = MissileAmmo > 0 && !BoostPunchActive && !charging && !knockedBack && !grabbed && !dead;
             if (!missileAimActive)
             {
                 if (held && !missileHeldPrev && canStart)
@@ -1091,8 +1007,9 @@ namespace CowMeat.Player
             var aim = target ? Vector3.zero : transform.position + (camYaw * Vector3.forward) * 400f + Vector3.up * 30f;
             RobotMissiles.Launch(from, launchDir, target, aim, missileSpeed * Random.Range(0.92f, 1.08f), missileTurnRate, missileLifetime,
                                  missileDamage, missileBuildingDamage, 0f, partCols);
-            RobotMissiles.Smoke(from, 3, 4.5f, Vector3.up * 2f - fwd);                    // white launch smoke
-            CombatFX.Flash(from + launchDir * 2f, new Color(1f, 0.6f, 0.25f), 5f, 26f, 0.05f); // pod flame
+            RobotMissiles.LaunchBurst(from, launchDir);                                   // R21b: pod fire + ejection smoke (own pools)
+            RobotMissiles.Smoke(from, 2, 4.5f, Vector3.up * 2f - fwd);                    // a little lingering white launch smoke
+            CombatFX.Flash(from + launchDir * 2f, new Color(1f, 0.6f, 0.25f), 5f, 26f, 0.05f); // pod light
             CombatFX.Sparks(from + launchDir * 2f, new Color(1f, 0.7f, 0.3f), 4, 18f);
             CombatFX.Play(CombatFX.Sfx.Missile, from, 0.4f, Random.Range(1.05f, 1.25f));
             ThirdPersonCamera.Shake(0.18f, 0.06f);

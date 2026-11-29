@@ -13,3 +13,4 @@ Captures/
 *.user
 *.tmp
 .DS_Store
+Backups/
