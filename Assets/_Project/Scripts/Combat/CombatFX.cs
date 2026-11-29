@@ -122,12 +122,16 @@ namespace CowMeat.Combat
         // ------------------------------------------------------------------ public API
 
         /// <summary>Melee / claw impact: sparks, flash, punchy sound. size 1 = robot punch.</summary>
-        public static void Hit(Vector3 point, Color color, float size, Sfx sound = Sfx.Punch)
+        /// <param name="lightScale">Final build: size used for the flash light only (default = size). Rapid repeated hits
+        /// (a 12-missile salvo on a weak point) pass a smaller value: at size 3 each hit lit 18 / 135 m and the salvo washed
+        /// the whole block out to white, while the sparks / glow / sound keep their full size.</param>
+        public static void Hit(Vector3 point, Color color, float size, Sfx sound = Sfx.Punch, float lightScale = -1f)
         {
             var fx = Instance;
+            float ls = lightScale > 0f ? lightScale : size;
             fx.EmitSparks(point, color, Mathf.RoundToInt(18 * size), 25f * Mathf.Sqrt(size), 1.6f * size);
             fx.EmitGlow(point, color, 9f * size, 0.18f);
-            fx.FlashInternal(point, color, 6f * size, 45f * size, 0.12f);
+            fx.FlashInternal(point, color, 6f * ls, 45f * ls, 0.12f);
             fx.PlayInternal(sound, point, Mathf.Clamp01(0.55f + 0.25f * size), Random.Range(0.92f, 1.08f));
         }
 

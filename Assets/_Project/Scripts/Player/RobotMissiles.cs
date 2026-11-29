@@ -448,8 +448,10 @@ namespace CowMeat.Player
                     if (m.partColliders != null && System.Array.IndexOf(m.partColliders, hit) >= 0)
                     {
                         // The locked weak point itself: emphasised hit (bigger flash, blue-white burst, heavy sound).
-                        CombatFX.Hit(point, new Color(0.6f, 0.95f, 1f), 3f, CombatFX.Sfx.Heavy);
-                        CombatFX.Flash(point, new Color(0.7f, 0.95f, 1f), 14f, 80f, 0.2f);
+                        CombatFX.Hit(point, new Color(0.6f, 0.95f, 1f), 3f, CombatFX.Sfx.Heavy, 1.2f); // final build: light 7.2 / 54 m (was 18 / 135 m per hit)
+                        // final build: 14 / 80 m x 12 hits of one salvo inside ~0.3 s filled the flash-light pool and washed the
+                        // street + kaiju out to white; the sparks / burst carry the hit, the light only tints it
+                        CombatFX.Flash(point, new Color(0.7f, 0.95f, 1f), 6f, 50f, 0.15f);
                         CombatFX.Sparks(point, Color.white, 30, 55f);
                     }
                 }
@@ -459,7 +461,7 @@ namespace CowMeat.Player
                         DestructionUtility.Explode(point, BlastRadius, m.buildingDamage, 10f, CombatLayers.WorldMask);
                 }
             }
-            CombatFX.Flash(point, new Color(1f, 0.6f, 0.25f), 8f, 45f, 0.12f);
+            CombatFX.Flash(point, new Color(1f, 0.6f, 0.25f), 5f, 40f, 0.12f); // final build: was 8 / 45 m (salvo white-out)
             CombatFX.Sparks(point, new Color(1f, 0.75f, 0.35f), 16, 35f);
             var dm = DebrisManager.Instance;
             dm.EmitCloud(point, 4f, 2, 5f);
